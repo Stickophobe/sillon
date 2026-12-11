@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Écoutes">
+<meta name="theme-color" content="#7a2e55">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="stylesheet" href="style.css">
+<title>Écoutes</title>
+</head>
+<body>
+<header>
+  <h1>Écoutes</h1>
+  <div class="segments" id="vues">
+    <button data-v="morceaux" class="actif">Morceaux</button>
+    <button data-v="albums">Albums</button>
+    <button data-v="artistes">Artistes</button>
+  </div>
+  <div class="puces" id="periodes">
+    <button data-p="7">7 jours</button>
+    <button data-p="30">30 jours</button>
+    <button data-p="annee">Cette année</button>
+    <button data-p="tout" class="actif">Toujours</button>
+  </div>
+  <div class="ligne">
+    <div class="segments petit" id="mesures">
+      <button data-m="ecoutes" class="actif">Écoutes</button>
+      <button data-m="duree">Durée</button>
+    </div>
+    <input id="filtre" type="search" placeholder="Filtrer" autocomplete="off">
+  </div>
+  <p id="info"></p>
+</header>
+<main><ol id="liste"></ol></main>
+<div id="fiche" hidden>
+  <div class="fiche-boite">
+    <button id="fermer" aria-label="Fermer">×</button>
+    <h2 id="fiche-titre"></h2>
+    <p id="fiche-sous"></p>
+    <ol id="fiche-liste"></ol>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
