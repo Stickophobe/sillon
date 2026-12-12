@@ -1,149 +1,441 @@
 #!/usr/bin/env python3
-"""Lit la bibliothèque Musique, rattache les singles à leur album et produit data.json.
+"""Lit la bibliothèque Musique, applique les règles de comptage et produit data.json.
 
-Usage : construire.py [dump.json]
-Sans argument, interroge l'app Musique via extraire.js (environ 40 s).
+Usage : construire.py [dump.json] [--sans-reseau]
+Sans dump, interroge l'app Musique via extraire.js (environ 40 s).
 
-Fichiers tenus à jour :
-- etat.json  : derniers compteurs bruts connus, par identifiant de morceau ;
-- jours.json : écoutes nouvelles constatées chaque jour (écart entre deux passages) ;
-- data.json  : ce que l'appli affiche.
+Règles (décidées le 12/12/2026) :
+- un morceau est une « œuvre » : même titre (sans « feat. », « remaster », « album version »)
+  et même artiste principal, quel que soit le disque ; ses écoutes ne comptent qu'une fois
+  dans les totaux, le top morceaux et le top artistes ;
+- chaque disque (album, EP, single) qui contient l'œuvre en reçoit toutes les écoutes ;
+- radio edits, remixes et lives sont des œuvres à part ;
+- une édition deluxe ne reçoit que les œuvres absentes de l'album d'origine ; si l'album
+  d'origine n'est pas dans la bibliothèque, on le retrouve dans le catalogue Apple et on le
+  crée « virtuel » (à ajouter à la bibliothèque) ;
+- un morceau à plusieurs artistes (« A & B », « A, B », « feat. C ») compte entièrement pour
+  chacun, sauf si aucun des noms n'existe seul dans la bibliothèque (groupe : « Simon & Garfunkel »).
+
+Fichiers tenus à jour : etat.json, jours.json (écoutes nouvelles par jour), data.json,
+rapport.json (cas particuliers), cache/ (catalogue Apple, photos d'artistes), pochettes/.
 """
 import datetime
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import time
+import unicodedata
+import urllib.parse
+import urllib.request
 from collections import defaultdict
 
 ICI = os.path.dirname(os.path.abspath(__file__))
-SINGLE = re.compile(r"\s+-\s+(Single|EP)$", re.I)
+RESEAU = "--sans-reseau" not in sys.argv
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+
+SUFFIXE = re.compile(r"\s+-\s+(Single|EP)$", re.I)
+MOTS_DELUXE = r"deluxe|expanded|bonus|special edition|édition|edition|anniversary|collector|réédition|reloaded|extended|complete"
+DELUXE_PAR = re.compile(r"\s*[\(\[][^\)\]]*(?:" + MOTS_DELUXE + r")[^\)\]]*[\)\]]", re.I)
+DELUXE_FIN = re.compile(r"\s+(?:deluxe|reloaded|(?:é|e)dition \w+)$", re.I)
+SEPARATEURS = re.compile(r"\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s+", re.I)
+FEAT_TITRE = re.compile(r"[\(\[](?:feat\.?|ft\.?|featuring|with|avec)\s+([^\)\]]+)[\)\]]", re.I)
+
+
+def plat(s):
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^\w]+", " ", s).strip()
+
+
+def cle_titre(s):
+    s = FEAT_TITRE.sub("", s or "")
+    s = re.sub(r"[\(\[][^\)\]]*remaster[^\)\]]*[\)\]]", "", s, flags=re.I)
+    s = re.sub(r"\s+-\s+.*remaster.*$", "", s, flags=re.I)
+    s = re.sub(r"[\(\[]album version[\)\]]|\s+-\s+album version$", "", s, flags=re.I)
+    return plat(s)
+
+
+def base_deluxe(nom):
+    b = DELUXE_PAR.sub("", nom)
+    b = DELUXE_FIN.sub("", b).strip()
+    return b if b and b != nom.strip() else None
 
 
 def lire_bibliotheque():
-    if len(sys.argv) > 1:
-        return json.load(open(sys.argv[1]))
+    if ARGS:
+        return json.load(open(ARGS[0]))
     sortie = subprocess.run(["osascript", "-l", "JavaScript", os.path.join(ICI, "extraire.js")],
                             capture_output=True, text=True, check=True, timeout=600)
     return json.loads(sortie.stdout)
 
 
-def normaliser_titre(s):
-    s = s.lower()
-    s = re.sub(r"[\(\[](feat\.?|ft\.?|with|avec)[^\)\]]*[\)\]]", "", s)
-    s = re.sub(r"[\(\[](single|radio) (version|edit)[\)\]]", "", s)
-    s = re.sub(r"\s+-\s+(single|radio) (version|edit)$", "", s)
-    return re.sub(r"[^\w]+", " ", s).strip()
+def charger(nom, defaut):
+    p = os.path.join(ICI, nom)
+    return json.load(open(p)) if os.path.exists(p) else defaut
 
 
-def artiste_principal(r):
-    a = r["albumArtist"] if r["albumArtist"] and r["albumArtist"].lower() not in ("various", "various artists") else r["artist"]
-    a = re.split(r"\s+(feat\.?|ft\.?)\s+", a or "", flags=re.I)[0]
-    return a.split(", ")[0].strip() or "Artiste inconnu"
+def ecrire(nom, obj, compact=True):
+    p = os.path.join(ICI, nom)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f:
+        if compact:
+            json.dump(obj, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        else:
+            json.dump(obj, f, ensure_ascii=False, indent=1, sort_keys=True)
+
+
+def http_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "sillon-stats/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+
+# ---------------------------------------------------------------- catalogue Apple (deluxe)
+def chercher_origine(cache, artiste, base):
+    cle = f"{artiste}|{base}"
+    if cle in cache or not RESEAU:
+        return cache.get(cle)
+    res = None
+    try:
+        q = urllib.parse.urlencode({"term": f"{artiste} {base}", "entity": "album", "country": "fr", "limit": 25})
+        albums = http_json("https://itunes.apple.com/search?" + q)["results"]
+        def filtre(liste):
+            return [a for a in liste if plat(a.get("collectionName")) == plat(base)
+                    and plat(artiste).split(" ")[0] in plat(a.get("artistName"))]
+        bons = filtre(albums)
+        if not bons:
+            time.sleep(3)
+            q = urllib.parse.urlencode({"term": base, "entity": "album", "attribute": "albumTerm", "country": "fr", "limit": 50})
+            bons = filtre(http_json("https://itunes.apple.com/search?" + q)["results"])
+        if bons:
+            a = max(bons, key=lambda x: x.get("trackCount", 0))
+            time.sleep(3)
+            pistes = http_json(f"https://itunes.apple.com/lookup?id={a['collectionId']}&entity=song&country=fr")["results"]
+            res = {"nom": a["collectionName"], "annee": int((a.get("releaseDate") or "0")[:4] or 0),
+                   "pochette": (a.get("artworkUrl100") or "").replace("100x100bb", "300x300bb"),
+                   "titres": [p["trackName"] for p in pistes if p.get("wrapperType") == "track"]}
+        time.sleep(3)
+    except Exception as e:
+        print("catalogue :", artiste, base, e, file=sys.stderr)
+        return None  # on réessaiera au prochain passage
+    cache[cle] = res
+    return res
+
+
+def photo_artiste(cache, nom):
+    if nom in cache or not RESEAU:
+        return cache.get(nom)
+    try:
+        q = urllib.parse.urlencode({"q": nom, "limit": 5})
+        data = http_json("https://api.deezer.com/search/artist?" + q).get("data", [])
+        exact = [a for a in data if plat(a["name"]) == plat(nom)]
+        a = exact[0] if exact else None
+        cache[nom] = a["picture_medium"] if a and "/artist//" not in a["picture_medium"] else ""
+        time.sleep(0.12)
+    except Exception as e:
+        print("photo :", nom, e, file=sys.stderr)
+        return None
+    return cache[nom]
+
+
+# ---------------------------------------------------------------- pochettes locales
+def extraire_pochettes(demandes):
+    """demandes : {fichier: persistentID d'un morceau de l'album}. Écrit pochettes/<fichier>."""
+    dossier = os.path.join(ICI, "pochettes")
+    os.makedirs(dossier, exist_ok=True)
+    manquantes = {f: pid for f, pid in demandes.items() if not os.path.exists(os.path.join(dossier, f))}
+    if not manquantes:
+        return
+    brut = os.path.join(ICI, "cache", "brut")
+    os.makedirs(brut, exist_ok=True)
+    liste = os.path.join(ICI, "cache", "a-extraire.txt")
+    with open(liste, "w") as f:
+        for fic, pid in manquantes.items():
+            f.write(f"{pid}\t{os.path.join(brut, fic)}\n")
+    subprocess.run(["osascript", os.path.join(ICI, "pochettes.applescript"), liste], timeout=3600)
+    for fic in manquantes:
+        src = os.path.join(brut, fic)
+        if os.path.exists(src) and os.path.getsize(src) > 0:
+            subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "70", "-Z", "160",
+                            src, "--out", os.path.join(dossier, fic)], capture_output=True)
+            os.remove(src)
+        else:
+            open(os.path.join(dossier, fic), "wb").close()  # vide = pas de pochette, ne pas réessayer
 
 
 def main():
     d = lire_bibliotheque()
     champs = [k for k in d if isinstance(d[k], list)]
-    n = len(d["name"])
-    rows = [{k: d[k][i] for k in champs} for i in range(n)]
+    rows = [{k: d[k][i] for k in champs} for i in range(len(d["name"]))]
     rows = [r for r in rows if r["mediaKind"] == "song"]
-    par_id = {r["persistentID"]: r for r in rows}
+    par_pid = {r["persistentID"]: r for r in rows}
+    rapport = {"genere": datetime.datetime.now().isoformat(timespec="minutes")}
 
-    # 1. Rattacher chaque single ou EP à son morceau d'album, quand l'album est dans la bibliothèque.
-    index = defaultdict(list)
-    for r in rows:
-        if not SINGLE.search(r["album"] or ""):
-            index[(normaliser_titre(r["name"]), artiste_principal(r).lower())].append(r)
-    cible = {}
-    for r in rows:
-        if SINGLE.search(r["album"] or ""):
-            c = index.get((normaliser_titre(r["name"]), artiste_principal(r).lower()))
-            if c:
-                cible[r["persistentID"]] = max(c, key=lambda x: x["playedCount"])["persistentID"]
+    # 1. Artistes : noms existant seuls dans la bibliothèque.
+    seuls = {plat(r["artist"]) for r in rows} | {plat(r["albumArtist"]) for r in rows if r["albumArtist"]}
 
-    # 2. Écoutes nouvelles depuis le dernier passage, imputées à aujourd'hui.
-    chemin_etat, chemin_jours = os.path.join(ICI, "etat.json"), os.path.join(ICI, "jours.json")
-    etat = json.load(open(chemin_etat)) if os.path.exists(chemin_etat) else None
-    jours = json.load(open(chemin_jours)) if os.path.exists(chemin_jours) else {}
+    groupes_gardes = defaultdict(int)
+    # Groupes : noms à séparateur dont aucune partie n'existe seule (« Polo & Pan »), à protéger.
+    groupes = set()
+    for n in {r["artist"] for r in rows} | {r["albumArtist"] for r in rows if r["albumArtist"]}:
+        parts = [p for p in SEPARATEURS.split(n) if p.strip()]
+        if len(parts) > 1 and not any(plat(p) in seuls for p in parts):
+            groupes.add(n)
+    groupes = sorted(groupes, key=len, reverse=True)
+
+    def decouper(nom):
+        nom = FEAT_TITRE.sub(lambda m: " feat. " + m.group(1), (nom or "")).strip()
+        proteges = {}
+        for g in groupes:
+            if g in nom and g != nom:
+                jeton = f"§{len(proteges)}§"
+                proteges[jeton] = g
+                nom = nom.replace(g, jeton)
+        parts = [proteges.get(p.strip(), p.strip()) for p in SEPARATEURS.split(nom) if p.strip()]
+        nom = proteges.get(nom, nom)
+        if len(parts) > 1 and any(plat(p) in seuls or p in groupes for p in parts):
+            return parts
+        if len(parts) > 1:
+            groupes_gardes[nom] += 1
+        return [nom] if nom else []
+
+    def artistes_du_morceau(r):
+        noms = decouper(r["artist"])
+        for m in FEAT_TITRE.finditer(r["name"] or ""):
+            for p in re.split(r"\s*(?:,|&|\bet\b|\band\b)\s*", m.group(1)):
+                if p.strip():
+                    noms.append(p.strip())
+        vus, res = set(), []
+        for n in noms or ["Artiste inconnu"]:
+            if plat(n) not in vus:
+                vus.add(plat(n))
+                res.append(n)
+        return res
+
+    def artiste_album(r):
+        a = r["albumArtist"] or ""
+        if plat(a) in ("various", "various artists", "multi interpretes", "artistes divers"):
+            return "Compilation"
+        if not a and r["compilation"]:
+            return "Compilation"
+        return a or r["artist"] or ""
+
+    # 2. Œuvres.
+    oeuvres, i_oeuvre, oeuvre_de = [], {}, {}
+    for r in sorted(rows, key=lambda x: -x["playedCount"]):
+        arts = artistes_du_morceau(r)
+        cle = (cle_titre(r["name"]), plat(arts[0]))
+        if cle not in i_oeuvre:
+            i_oeuvre[cle] = len(oeuvres)
+            oeuvres.append({"titre": FEAT_TITRE.sub("", r["name"]).strip() or r["name"], "artistes": arts,
+                            "duree": round(r["duration"] or 0), "total": 0, "date": "", "disques": set()})
+        w = i_oeuvre[cle]
+        oeuvre_de[r["persistentID"]] = w
+        o = oeuvres[w]
+        o["total"] += r["playedCount"]
+        if r["playedDate"] and r["playedDate"] > o["date"]:
+            o["date"] = r["playedDate"]
+
+    # 3. Disques de la bibliothèque.
+    disques, i_disque = [], {}
+    for r in rows:
+        cle = (r["album"] or "Album inconnu", artiste_album(r))
+        if cle not in i_disque:
+            nom = cle[0]
+            m = SUFFIXE.search(nom)
+            if m:
+                genre = "S" if m.group(1).lower() == "single" else "E"
+            elif 1 <= (r["trackCount"] or 0) <= 3:
+                genre = "S"
+            elif 4 <= (r["trackCount"] or 0) <= 6:
+                genre = "E"
+            else:
+                genre = "A"
+            i_disque[cle] = len(disques)
+            disques.append({"nom": nom, "artiste": cle[1], "annee": r["year"] or 0, "genre": genre,
+                            "oeuvres": set(), "brut": defaultdict(int), "pid": None, "virtuel": False, "pochette": "", "deluxe": None,
+                            "pids": {}})
+        disque = disques[i_disque[cle]]
+        w = oeuvre_de[r["persistentID"]]
+        ancien = disque["pids"].get(w)
+        if ancien is None or r["playedCount"] > par_pid[ancien]["playedCount"]:
+            disque["pids"][w] = r["persistentID"]
+        disque["oeuvres"].add(oeuvre_de[r["persistentID"]])
+        disque["brut"][oeuvre_de[r["persistentID"]]] += r["playedCount"]
+        if disque["pid"] is None or r["playedCount"] > par_pid[disque["pid"]]["playedCount"]:
+            disque["pid"] = r["persistentID"]
+
+    # 4. Éditions deluxe : ne garder que les œuvres propres.
+    cache_cat = charger("cache/catalogue.json", {})
+    par_nom = defaultdict(list)
+    for k, disque in enumerate(disques):
+        par_nom[(plat(disque["nom"]), plat(disque["artiste"]))].append(k)
+    origines_virtuelles, deluxe_sans_origine = [], []
+    for k in range(len(disques)):
+        dx = disques[k]
+        base = base_deluxe(dx["nom"]) if dx["genre"] == "A" else None
+        if not base:
+            continue
+        orig = [j for j in par_nom.get((plat(base), plat(dx["artiste"])), []) if j != k]
+        if orig:
+            o = disques[orig[0]]
+            dx["deluxe"] = o["nom"]
+            dx["oeuvres"] -= o["oeuvres"]
+            continue
+        cat = chercher_origine(cache_cat, dx["artiste"], base)
+        if not cat:
+            deluxe_sans_origine.append(f"{dx['artiste']} : {dx['nom']}")
+            continue
+        titres = {cle_titre(t) for t in cat["titres"]}
+        communes = {w for w in dx["oeuvres"] if cle_titre(oeuvres[w]["titre"]) in titres}
+        if not communes:
+            deluxe_sans_origine.append(f"{dx['artiste']} : {dx['nom']}")
+            continue
+        disques.append({"nom": cat["nom"], "artiste": dx["artiste"], "annee": cat["annee"], "genre": "A",
+                        "oeuvres": communes, "brut": defaultdict(int), "pid": None, "virtuel": True, "pochette": cat["pochette"], "deluxe": None})
+        dx["deluxe"] = cat["nom"]
+        dx["oeuvres"] -= communes
+        origines_virtuelles.append(f"{dx['artiste']} : {cat['nom']} (depuis « {dx['nom']} »)")
+    ecrire("cache/catalogue.json", cache_cat, compact=False)
+
+    for k, disque in enumerate(disques):
+        for w in disque["oeuvres"]:
+            oeuvres[w]["disques"].add(k)
+
+    # 5. Pochettes (une par disque de la bibliothèque, extraite de l'app Musique).
+    demandes = {}
+    for disque in disques:
+        if not disque["virtuel"] and disque["pid"]:
+            fic = hashlib.sha1(f"{disque['nom']}|{disque['artiste']}".encode()).hexdigest()[:14] + ".jpg"
+            disque["pochette"] = "pochettes/" + fic
+            demandes[fic] = disque["pid"]
+    if "--sans-pochettes" not in sys.argv:
+        extraire_pochettes(demandes)
+    for disque in disques:
+        p = disque["pochette"]
+        if p.startswith("pochettes/") and (not os.path.exists(os.path.join(ICI, p)) or os.path.getsize(os.path.join(ICI, p)) == 0):
+            disque["pochette"] = ""
+
+    # 6. Disque principal de chaque œuvre (pour l'affichage) : album d'origine d'abord.
+    rang = {"A": 0, "E": 1, "S": 2}
+
+    def priorite_pour(w):
+        def p(k):
+            x = disques[k]
+            return (rang[x["genre"]] + (0.5 if x["deluxe"] else 0), -x["brut"][w], -len(x["oeuvres"]))
+        return p
+
+    # 7. Écoutes nouvelles depuis le dernier passage, imputées à aujourd'hui (par morceau brut).
+    etat = charger("etat.json", None)
+    jours = charger("jours.json", {})
     actuel = {r["persistentID"]: r["playedCount"] for r in rows if r["playedCount"]}
     aujourdhui = datetime.date.today().isoformat()
+    debut = (etat or {}).get("_debut", aujourdhui)
     if etat is not None:
         jour = jours.setdefault(aujourdhui, {})
         for pid, c in actuel.items():
-            ecart = c - etat.get(pid, 0)
-            if ecart > 0:
-                jour[pid] = jour.get(pid, 0) + ecart
+            e = c - etat.get(pid, 0)
+            if e > 0:
+                jour[pid] = jour.get(pid, 0) + e
         if not jour:
             del jours[aujourdhui]
-    debut = (min(jours) if jours else aujourdhui) if etat is not None else aujourdhui
-    if etat is not None and "_debut" in etat:
-        debut = etat["_debut"]
-    actuel_ecrit = dict(sorted(actuel.items()))
-    actuel_ecrit["_debut"] = debut
-    with open(chemin_etat, "w") as f:
-        json.dump(actuel_ecrit, f, indent=0, ensure_ascii=False)
-    with open(chemin_jours, "w") as f:
-        json.dump(jours, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    ecrit = dict(sorted(actuel.items()))
+    ecrit["_debut"] = debut
+    with open(os.path.join(ICI, "etat.json"), "w") as f:
+        json.dump(ecrit, f, indent=0, ensure_ascii=False)
+    ecrire("jours.json", jours)
 
-    # 3. Tables compactes pour l'appli (morceaux écoutés seulement, singles fondus dans l'album).
-    artistes, albums, morceaux = [], [], []
-    i_art, i_alb, i_mor = {}, {}, {}
+    # 8. Tables pour l'appli.
+    cache_photos = charger("cache/artistes.json", {})
+    noms_art, i_art = [], {}
 
-    def idx_artiste(nom):
-        if nom not in i_art:
-            i_art[nom] = len(artistes)
-            artistes.append(nom)
-        return i_art[nom]
+    def idx_art(n):  # même artiste malgré la casse ou les accents (« System of a Down »)
+        k = plat(n) or n
+        if k not in i_art:
+            i_art[k] = len(noms_art)
+            noms_art.append(n)
+        return i_art[k]
 
-    def idx_album(r):
-        nom = r["album"] or "Album inconnu"
-        art = "Compilation" if r["compilation"] else artiste_principal(r)
-        cle = (nom, art)
-        if cle not in i_alb:
-            i_alb[cle] = len(albums)
-            albums.append([nom, idx_artiste(art), r["year"] or 0])
-        return i_alb[cle]
+    for o in oeuvres:
+        o["ia"] = [idx_art(n) for n in o["artistes"]]
+    ecoutes_art = defaultdict(int)
+    for o in oeuvres:
+        for a in o["ia"]:
+            ecoutes_art[a] += o["total"]
+    artistes = []
+    for k, n in enumerate(noms_art):
+        photo = photo_artiste(cache_photos, n) if ecoutes_art[k] and n != "Artiste inconnu" else None
+        artistes.append([n, photo or ""])
+    ecrire("cache/artistes.json", cache_photos, compact=False)
 
-    def idx_morceau(pid):
-        if pid not in i_mor:
-            r = par_id[pid]
-            i_mor[pid] = len(morceaux)
-            morceaux.append([r["name"], idx_artiste(artiste_principal(r)), idx_album(r),
-                             round(r["duration"] or 0), 0, 0])
-        return i_mor[pid]
-
-    for r in sorted(rows, key=lambda x: -x["playedCount"]):
-        if not r["playedCount"]:
-            continue
-        pid = r["persistentID"]
-        m = morceaux[idx_morceau(cible.get(pid, pid))]
-        m[4] += r["playedCount"]
-        if pid in cible:
-            m[5] += r["playedCount"]  # dont écoutes venues du single
+    sortie_disques = [[x["nom"], x["artiste"], x["annee"], x["genre"], x["pochette"], 1 if x["virtuel"] else 0,
+                       x["deluxe"] or "", sorted(x["oeuvres"])] for x in disques]
+    sortie_oeuvres = []
+    for w, o in enumerate(oeuvres):
+        ds = sorted(o["disques"], key=priorite_pour(w))
+        sortie_oeuvres.append([o["titre"], o["ia"], o["duree"], o["total"], ds, o["date"][:10]])
 
     jours_sortie = {}
     for date, ecoutes in jours.items():
         agg = defaultdict(int)
         for pid, c in ecoutes.items():
-            if pid in par_id:
-                agg[idx_morceau(cible.get(pid, pid))] += c
+            if pid in oeuvre_de:
+                agg[oeuvre_de[pid]] += c
         jours_sortie[date] = sorted(agg.items())
 
-    data = {
-        "genere": datetime.datetime.now().isoformat(timespec="minutes"),
-        "debut": debut,
-        "singlesRattaches": len(cible),
-        "artistes": artistes,
-        "albums": albums,
-        "morceaux": morceaux,
-        "jours": jours_sortie,
-    }
-    with open(os.path.join(ICI, "data.json"), "w") as f:
-        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"{len(morceaux)} morceaux, {len(albums)} albums, {len(artistes)} artistes, "
-          f"{len(cible)} singles rattachés, {len(jours)} jours suivis depuis le {debut}")
+    data = {"genere": datetime.datetime.now().isoformat(timespec="minutes"), "debut": debut,
+            "artistes": artistes, "disques": sortie_disques, "oeuvres": sortie_oeuvres, "jours": jours_sortie}
+    ecrire("data.json", data)
+
+    rapport["origines_virtuelles"] = origines_virtuelles
+    rapport["deluxe_sans_origine"] = deluxe_sans_origine
+    rapport["groupes_non_decoupes"] = [f"{n} ({c} morceaux)" for n, c in sorted(groupes_gardes.items(), key=lambda x: -x[1])]
+    ecrire("rapport.json", rapport, compact=False)
+    # 9. Playlists best of (best-of.json) : une par artiste, un morceau par œuvre likée
+    # (version du disque principal), triées par temps d'écoute total, toutes versions confondues.
+    favori = defaultdict(bool)
+    for r in rows:
+        if r.get("favorited"):
+            favori[oeuvre_de[r["persistentID"]]] = True
+    config = charger("best-of.json", None)
+    if config:
+        temps_art = defaultdict(int)
+        for o in oeuvres:
+            for a in o["ia"]:
+                temps_art[a] += o["total"] * o["duree"]
+        rapport["top_artistes_temps"] = [f"{noms_art[a]} ({t // 3600} h)" for a, t in
+                                         sorted(temps_art.items(), key=lambda x: -x[1])[:20]]
+        listes = []
+        for nom in config["artistes"]:
+            a = i_art.get(plat(nom))
+            if a is None:
+                print(f"best of : artiste introuvable « {nom} »")
+                continue
+            choix = []
+            for w, o in enumerate(oeuvres):
+                if a not in o["ia"] or not favori[w]:
+                    continue
+                ds = [k for k in sorted(o["disques"], key=priorite_pour(w)) if not disques[k]["virtuel"]]
+                if ds and w in disques[ds[0]]["pids"]:
+                    choix.append((o["total"] * o["duree"], o["total"], disques[ds[0]]["pids"][w]))
+            choix.sort(key=lambda x: (-x[0], -x[1]))
+            listes.append({"nom": noms_art[a], "pids": [c[2] for c in choix],
+                           "description": "Morceaux likés, un par œuvre, triés par temps d'écoute (singles fusionnés). "
+                                          "Générée automatiquement, ne pas modifier à la main."})
+        with open(os.path.join(ICI, "playlists.txt"), "w", encoding="utf-8") as f:
+            f.write(config["dossier"] + "\n")
+            for p in listes:
+                f.write(p["nom"].replace("\t", " ") + "\t" + ",".join(p["pids"]) + "\n")
+        if "--sans-playlists" not in sys.argv:
+            s = subprocess.run(["osascript", os.path.join(ICI, "playlists.applescript"),
+                                os.path.join(ICI, "playlists.txt")], capture_output=True, text=True, timeout=1800)
+            print(s.stdout.strip() or s.stderr.strip())
+        ecrire("rapport.json", rapport, compact=False)
+
+    print(f"{len(oeuvres)} œuvres, {len(disques)} disques ({len(origines_virtuelles)} origines virtuelles), "
+          f"{len(artistes)} artistes, {sum(1 for a in artistes if a[1])} photos, suivi depuis le {debut}")
 
 
 if __name__ == "__main__":
