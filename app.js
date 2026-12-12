@@ -8,7 +8,6 @@ const PREF = "sillon-reglages";
 const etat = Object.assign({ vue: "morceaux", periode: "tout", mesure: "duree", aff: "total", unite: "h", top: "100",
   genre: "A", mode: "liste", grain: "classement", graphe: "empile", filtre: "" }, JSON.parse(localStorage.getItem(PREF) || "{}"));
 if (etat.mesure === "moyenne") etat.mesure = "duree";
-if (!["classement", "sortie", "ajout", "semaine", "mois", "annee"].includes(etat.grain)) etat.grain = "classement";
 etat.filtre = "";
 let D = null, oeuvresArtiste = null;
 const $ = (s) => document.querySelector(s);
@@ -16,7 +15,9 @@ const CLES = { v: "vue", p: "periode", m: "mesure", g: "genre", u: "unite", a: "
 const BOUTONS = "[data-v],[data-p],[data-m],[data-g],[data-u],[data-a],[data-o],[data-t]";
 // Axes datés (écoutes jour par jour) ou non datés (calculés sur les compteurs, valables depuis toujours).
 const DATES = ["semaine", "mois", "annee"];
+const FORMES = ["classement", "camembert", "mosaique", "concentration"];  // graphiques sans axe de temps
 const AXES = { classement: "classement", sortie: "année de sortie", ajout: "année d'ajout", semaine: "semaine", mois: "mois", annee: "année" };
+if (![...FORMES, "sortie", "ajout", "semaine", "mois", "annee"].includes(etat.grain)) etat.grain = "classement";
 // Palette catégorielle de référence (8 teintes, ordre fixe), étapes claires et sombres.
 const SOMBRE = matchMedia("(prefers-color-scheme: dark)").matches;
 const TEINTES = SOMBRE ? ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
@@ -155,7 +156,7 @@ function rendre() {
   });
   $("#top").value = etat.top;
   $("#axe").value = etat.grain;
-  $("#types").hidden = etat.grain === "classement";
+  $("#types").hidden = FORMES.includes(etat.grain);
   $("#genres").hidden = etat.vue !== "albums";
   document.querySelectorAll("[data-a]").forEach((b) => { b.disabled = etat.vue === "morceaux"; });
   $("#reglages-graphe").hidden = etat.mode !== "graphique";
@@ -278,6 +279,116 @@ function classement(cont, liste) {
     cont.appendChild(el);
   });
 }
+// Valeur d'un morceau sur la période selon la mesure choisie.
+const valeur = (c, w) => (etat.mesure === "ecoutes" ? c[w] : c[w] * D.oeuvres[w][2]);
+const fmtMesure = (v) => (etat.mesure === "ecoutes" ? nombre(v) + " écoutes" : duree(v));
+const pct = (x) => (x >= 0.1 ? Math.round(x * 100) : (x * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })) + " %";
+// Parts sans double compte : un morceau partagé (featuring, single repris sur l'album) revient au mieux classé.
+function parts(liste, c, n) {
+  const pris = new Set();
+  let total = 0;
+  D.oeuvres.forEach((_, w) => { total += valeur(c, w); });
+  const tranches = liste.slice(0, n).map((g, k) => {
+    let v = 0;
+    for (const w of g.oeuvres) if (!pris.has(w)) { pris.add(w); v += valeur(c, w); }
+    return { nom: g.titre, v, couleur: TEINTES[k], g };
+  });
+  let reste = 0;
+  for (const g of liste.slice(n)) for (const w of g.oeuvres) if (!pris.has(w)) { pris.add(w); reste += valeur(c, w); }
+  if (reste) tranches.push({ nom: `Reste du top (${liste.length - n})`, v: reste, couleur: GRIS });
+  return { tranches, total };
+}
+// Camembert en anneau : 8 parts nommées au plus, le reste en gris, le hors-top en creux.
+function camembert(cont, liste, c) {
+  const { tranches, total: tout } = parts(liste, c, 8);
+  const total = tranches.reduce((s, t) => s + t.v, 0) || 1;  // 100 % = le top choisi
+  const R = 92, r0 = 56, C = 110;
+  let a = -Math.PI / 2, svg = `<svg viewBox="0 0 220 220" width="220" height="220" role="img" aria-label="Camembert">`;
+  tranches.forEach((t, i) => {
+    const da = (t.v / total) * 2 * Math.PI;
+    if (da > 0.002) {
+      const a1 = a + da, g = da > Math.PI ? 1 : 0;
+      const p = (rr, x) => `${C + rr * Math.cos(x)} ${C + rr * Math.sin(x)}`;
+      svg += `<path d="M${p(R, a)} A${R} ${R} 0 ${g} 1 ${p(R, a1)} L${p(r0, a1)} A${r0} ${r0} 0 ${g} 0 ${p(r0, a)}Z" fill="${t.couleur}" class="part" data-i="${i}"/>`;
+    }
+    a += da;
+  });
+  svg += `<text x="${C}" y="${C + 2}" text-anchor="middle" class="centre">${etat.mesure === "ecoutes" ? nombre(total) : duree(total)}</text>
+    <text x="${C}" y="${C + 20}" text-anchor="middle" class="sous-centre">${pct(total / tout)} de tout</text></svg>`;
+  cont.innerHTML = `<div class="anneau">${svg}</div><ol class="legende une"></ol>`;
+  const leg = cont.querySelector(".legende");
+  tranches.forEach((t) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<i style="background:${t.couleur}"></i><span class="nom"></span><span class="pc">${pct(t.v / total)} · ${fmtMesure(t.v)}</span>`;
+    li.querySelector(".nom").textContent = t.nom;
+    if (t.g) li.onclick = () => ouvrirFiche(t.g);
+    leg.appendChild(li);
+  });
+  cont.querySelectorAll(".part").forEach((el) => { const t = tranches[+el.dataset.i]; if (t.g) el.onclick = () => ouvrirFiche(t.g); });
+}
+// Mosaïque (treemap au carré) : chaque rectangle a l'aire de sa valeur.
+function mosaique(cont, liste) {
+  const items = liste.slice(0, 50).map((g, k) => ({ g, v: cleTri(g), couleur: k < 8 ? TEINTES[k] : GRIS }));
+  const L = Math.max(300, cont.clientWidth || 340), H = Math.round(L * 1.1);
+  const somme = items.reduce((s, x) => s + x.v, 0);
+  const rects = [];
+  const pire = (rang, cote) => { const s = rang.reduce((a, x) => a + x.a, 0), mx = Math.max(...rang.map((x) => x.a)), mn = Math.min(...rang.map((x) => x.a)); return Math.max((cote * cote * mx) / (s * s), (s * s) / (cote * cote * mn)); };
+  let x = 0, y = 0, w = L, h = H, reste = items.map((it) => ({ ...it, a: (it.v / somme) * L * H }));
+  while (reste.length) {
+    const cote = Math.min(w, h);
+    let rang = [reste[0]], k = 1;
+    while (k < reste.length && pire([...rang, reste[k]], cote) <= pire(rang, cote)) rang.push(reste[k++]);
+    reste = reste.slice(k);
+    const s = rang.reduce((a, it) => a + it.a, 0);
+    if (w >= h) { const lw = s / h; let yy = y; for (const it of rang) { const hh = it.a / lw; rects.push({ ...it, x, y: yy, w: lw, h: hh }); yy += hh; } x += lw; w -= lw; }
+    else { const lh = s / w; let xx = x; for (const it of rang) { const ww = it.a / lh; rects.push({ ...it, x: xx, y, w: ww, h: lh }); xx += ww; } y += lh; h -= lh; }
+  }
+  cont.innerHTML = "";
+  cont.style.height = H + "px";
+  cont.classList.add("mosaique");
+  for (const q of rects) {
+    const el = document.createElement("div");
+    el.className = "tuile";
+    Object.assign(el.style, { left: q.x + "px", top: q.y + "px", width: Math.max(0, q.w - 2) + "px", height: Math.max(0, q.h - 2) + "px", background: q.couleur });
+    if (q.w > 54 && q.h > 30) { el.innerHTML = `<b></b><span>${principal(q.g)}</span>`; el.querySelector("b").textContent = q.g.titre; }
+    el.title = `${q.g.titre} : ${principal(q.g)}`;
+    el.onclick = () => ouvrirFiche(q.g);
+    cont.appendChild(el);
+  }
+}
+// Concentration : part cumulée de mon écoute couverte par les N premiers (échelle logarithmique).
+function concentration(cont, c) {
+  const tous = trier(c);
+  let total = 0;
+  D.oeuvres.forEach((_, w) => { total += valeur(c, w); });
+  const pris = new Set();
+  let cumul = 0;
+  const pts = tous.map((g) => { for (const w of g.oeuvres) if (!pris.has(w)) { pris.add(w); cumul += valeur(c, w); } return cumul / total; });
+  if (!pts.length) { cont.innerHTML = `<p class="note">Rien à afficher.</p>`; return; }
+  const L = Math.max(300, cont.clientWidth || 340), H = 210, g = 40, bas = 22, haut = 10, dr = 8;
+  const N = pts.length, lx = (n) => g + ((L - g - dr) * Math.log10(n)) / Math.max(1, Math.log10(N));
+  const y = (v) => haut + (H - haut - bas) * (1 - v);
+  let svg = `<svg viewBox="0 0 ${L} ${H}" width="100%" role="img" aria-label="Courbe de concentration">`;
+  for (const f of [0, 0.5, 1]) svg += `<line x1="${g}" x2="${L - dr}" y1="${y(f)}" y2="${y(f)}" class="grille"/><text x="${g - 6}" y="${y(f) + 4}" text-anchor="end" class="axe">${f * 100} %</text>`;
+  let d = "";
+  const pas = Math.max(1, Math.floor(N / 400));
+  for (let i = 0; i < N; i += pas) d += `${i ? "L" : "M"}${lx(i + 1).toFixed(1)} ${y(pts[i]).toFixed(1)}`;
+  d += `L${lx(N).toFixed(1)} ${y(pts[N - 1]).toFixed(1)}`;
+  svg += `<path d="${d}" fill="none" stroke="${TEINTES[0]}" stroke-width="2"/>`;
+  const reperes = [1, 10, 100, 1000, 10000].filter((n) => n <= N);
+  for (const n of reperes) {
+    svg += `<line x1="${lx(n)}" x2="${lx(n)}" y1="${y(0)}" y2="${y(0) + 4}" class="grille"/><text x="${lx(n)}" y="${H - 6}" text-anchor="middle" class="axe">${n === 1 ? "1er" : "top " + nombre(n)}</text>`;
+    svg += `<circle cx="${lx(n)}" cy="${y(pts[n - 1])}" r="4.5" fill="${TEINTES[0]}" class="anneau-pt"/>`;
+  }
+  cont.innerHTML = svg + "</svg>";
+  const quoi = { morceaux: "morceaux", albums: "disques", artistes: "artistes" }[etat.vue];
+  const ol = document.createElement("ol");
+  ol.className = "legende une";
+  for (const n of reperes.filter((n) => n > 1)) ol.insertAdjacentHTML("beforeend", `<li><span class="nom">Mes ${nombre(n)} premiers ${quoi}</span><span class="pc">${pct(pts[n - 1])} de mon écoute</span></li>`);
+  const moitie = pts.findIndex((p) => p >= 0.5) + 1;
+  if (moitie) ol.insertAdjacentHTML("afterbegin", `<li><span class="nom">La moitié de mon écoute tient en</span><span class="pc">${nombre(moitie)} ${quoi}</span></li>`);
+  cont.appendChild(ol);
+}
 function barres(cont, { cles, val }, series, grain, parts) {
   const L = Math.max(300, cont.clientWidth || 340), H = 200, g = 46, bas = 22, haut = 8;
   const n = cles.length;
@@ -329,6 +440,26 @@ function barres(cont, { cles, val }, series, grain, parts) {
 function rendreGraphique(b, liste, c) {
   const zone = $("#graphique");
   const quoi0 = { morceaux: "morceaux", albums: "disques", artistes: "artistes" }[etat.vue];
+  const mesure0 = etat.mesure === "ecoutes" ? "écoutes" : "temps d'écoute";
+  const quand = b.debut ? { 7: "sur 7 jours", 30: "sur 30 jours", annee: "cette année" }[etat.periode] : "depuis toujours";
+  if (etat.grain === "camembert") {
+    zone.innerHTML = `<h3>Top ${liste.length} ${quoi0} : partage de mon ${mesure0} ${quand}</h3><div class="forme"></div>
+      <p class="note">100 % = le top ${liste.length} choisi ; au centre, son poids dans toute mon écoute. Un morceau partagé (featuring, single repris sur un album) compte pour le mieux classé.</p>`;
+    camembert(zone.querySelector(".forme"), liste, c);
+    return;
+  }
+  if (etat.grain === "mosaique") {
+    zone.innerHTML = `<h3>Mosaïque du top ${Math.min(50, liste.length)} ${quoi0} : ${mesure0} ${quand}</h3><div class="forme"></div>
+      <p class="note">La surface de chaque case est proportionnelle à sa valeur. Touche une case pour la fiche.</p>`;
+    mosaique(zone.querySelector(".forme"), liste);
+    return;
+  }
+  if (etat.grain === "concentration") {
+    zone.innerHTML = `<h3>Concentration de mon ${mesure0} ${quand}, par ${quoi0}</h3><div class="forme trace"></div>
+      <p class="note">Part cumulée de l'écoute couverte par les N premiers du classement (sans tenir compte du filtre Top).</p>`;
+    concentration(zone.querySelector(".forme"), c);
+    return;
+  }
   if (etat.grain === "classement") {
     const n = Math.min(liste.length, 25);
     zone.innerHTML = `<h3>Top ${n} ${quoi0} : ${etat.mesure === "ecoutes" ? "écoutes" : "temps d'écoute"}${b.debut ? "" : " depuis toujours"}</h3><div class="hbarres"></div>

@@ -75,3 +75,18 @@ li.el .rang { display:flex; flex-direction:column; align-items:flex-end; line-he
 .hbarre .val { font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
 .hbarre .piste { grid-column:2 / 4; height:8px; }
 .hbarre .piste span { display:block; height:100%; border-radius:0 4px 4px 0; }
+.forme { position:relative; margin:0 4px; }
+.anneau { display:flex; justify-content:center; padding:4px 0 10px; }
+.anneau .part { stroke:var(--fond); stroke-width:2; cursor:pointer; }
+.anneau .creux { stroke:var(--trait); }
+.centre { fill:var(--texte); font-size:24px; font-weight:700; }
+.legende.une { grid-template-columns:1fr; }
+.legende.une li { display:flex; gap:8px; align-items:baseline; }
+.legende.une .nom { flex:1; overflow:hidden; text-overflow:ellipsis; }
+.legende.une .pc { color:var(--doux); font-size:12px; font-variant-numeric:tabular-nums; }
+.mosaique .tuile { position:absolute; border-radius:4px; overflow:hidden; padding:4px 5px; box-sizing:border-box; cursor:pointer; color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.45); }
+.mosaique .tuile b { display:block; font-size:12px; line-height:1.15; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mosaique .tuile span { font-size:11px; opacity:.92; }
+.anneau-pt { stroke:var(--fond); stroke-width:2; }
+.centre { font-size:19px; }
+.sous-centre { fill:var(--doux); font-size:11px; }
