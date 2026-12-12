@@ -14,7 +14,13 @@
 </head>
 <body>
 <header>
-  <h1>Sillon</h1>
+  <div class="tete">
+    <h1>Sillon</h1>
+    <div class="segments petit" id="modes">
+      <button data-o="liste">Liste</button>
+      <button data-o="graphique">Graphique</button>
+    </div>
+  </div>
   <div class="segments" id="vues">
     <button data-v="morceaux">Morceaux</button>
     <button data-v="albums">Albums</button>
@@ -39,7 +45,10 @@
     <div class="segments petit">
       <button data-m="ecoutes">Écoutes</button>
       <button data-m="duree">Durée</button>
-      <button data-m="moyenne">Moyenne</button>
+    </div>
+    <div class="segments petit" id="affichages" title="Valeurs affichées : total ou moyenne par morceau (le classement ne change pas)">
+      <button data-a="total">Total</button>
+      <button data-a="moyenne">Moy.</button>
     </div>
     <div class="segments petit" id="unites">
       <button data-u="h" aria-label="Durées en heures">h</button>
@@ -51,15 +60,29 @@
       <option value="1000">Top 1 000 ▾</option>
     </select>
   </div>
+  <div class="ligne" id="reglages-graphe" hidden>
+    <div class="segments petit">
+      <button data-r="semaine">Semaine</button>
+      <button data-r="mois">Mois</button>
+      <button data-r="annee">Année</button>
+    </div>
+    <div class="segments petit">
+      <button data-t="empile">Empilé</button>
+      <button data-t="parts">Parts</button>
+      <button data-t="total">Tout</button>
+    </div>
+  </div>
   <input id="filtre" type="search" placeholder="Rechercher un titre, un album, un artiste" autocomplete="off">
   <p id="info"></p>
 </header>
-<main><ol id="liste"></ol></main>
+<main><section id="nouveautes"></section><section id="graphique"></section><ol id="liste"></ol></main>
 <div id="fiche" hidden>
   <div class="fiche-boite">
     <button id="fermer" aria-label="Fermer">×</button>
     <div class="fiche-tete"><div id="fiche-img"></div><div><h2 id="fiche-titre"></h2><p id="fiche-sous"></p></div></div>
     <p id="fiche-note"></p>
+    <h3>Écoute par semaine</h3>
+    <div id="fiche-trace" class="trace"></div>
     <h3 id="fiche-sous-titre"></h3>
     <ol id="fiche-liste"></ol>
   </div>

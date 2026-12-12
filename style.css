@@ -45,3 +45,24 @@ li.el .v small { display:block; font-weight:400; font-size:11px; color:var(--dou
 #fiche-note { margin:0 4px 8px; font-size:13px; color:var(--doux); }
 .fiche-boite h3 { margin:10px 4px 2px; font-size:13px; text-transform:uppercase; letter-spacing:.5px; color:var(--doux); }
 #fermer { position:absolute; right:10px; top:8px; font-size:28px; line-height:1; color:var(--doux); }
+.tete { display:flex; align-items:center; justify-content:space-between; }
+.tete h1 { margin:2px 0 8px; }
+li.el .rang { display:flex; flex-direction:column; align-items:flex-end; line-height:1.15; }
+.fl { font-size:10px; font-weight:700; }
+.fl.haut { color:#0aac23; } .fl.bas { color:#ec4647; } .fl.egal { color:var(--doux); } .fl.nouv { color:var(--accent); font-weight:600; }
+#nouveautes h3, #graphique h3 { margin:12px 4px 6px; font-size:13px; text-transform:uppercase; letter-spacing:.5px; color:var(--doux); }
+.bande { display:flex; gap:10px; overflow-x:auto; padding:0 4px 8px; scrollbar-width:none; }
+.carte { flex:0 0 84px; display:flex; flex-direction:column; align-items:flex-start; text-align:left; gap:3px; }
+.carte .vignette { width:84px; height:84px; flex-basis:84px; font-size:28px; }
+.carte .t { font-size:12px; font-weight:600; width:84px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.carte .s { font-size:11px; color:var(--doux); }
+.trace { position:relative; margin:0 2px; }
+.trace svg { display:block; overflow:visible; }
+.trace .grille { stroke:var(--trait); stroke-width:1; }
+.trace .axe { fill:var(--doux); font-size:10px; font-variant-numeric:tabular-nums; }
+.bulle { position:absolute; top:4px; z-index:3; background:var(--carte); border:1px solid var(--trait); border-radius:8px; padding:6px 8px; font-size:12px; line-height:1.45; box-shadow:0 2px 8px rgba(0,0,0,.18); max-width:200px; pointer-events:none; }
+.bulle i, .legende i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:5px; vertical-align:middle; }
+.note { margin:4px 4px 8px; font-size:12px; color:var(--doux); }
+.legende { display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; padding:0 4px 12px; }
+.legende li { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+.ligne[hidden], section:empty { display:none; }

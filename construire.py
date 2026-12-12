@@ -37,10 +37,12 @@ RESEAU = "--sans-reseau" not in sys.argv
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 
 SUFFIXE = re.compile(r"\s+-\s+(Single|EP)$", re.I)
-MOTS_DELUXE = r"deluxe|expanded|bonus|special edition|édition|edition|anniversary|collector|réédition|reloaded|extended|complete"
+MOTS_DELUXE = r"deluxe|expanded|bonus|special edition|édition|edition|anniversary|collector|réédition|reloaded|extended|complete|remaster"
 DELUXE_PAR = re.compile(r"\s*[\(\[][^\)\]]*(?:" + MOTS_DELUXE + r")[^\)\]]*[\)\]]", re.I)
 DELUXE_FIN = re.compile(r"\s+(?:deluxe|reloaded|(?:é|e)dition \w+)$", re.I)
-SEPARATEURS = re.compile(r"\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s+", re.I)
+SEPARATEURS = re.compile(r"\s*(?:,|&|\bx\b|\bvs\.?|\bversus\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s+|\s+/\s+", re.I)
+PAS_ORIGINAL = re.compile(r"essential|best of|greatest|hits|soundtrack|anthology|collection|motion picture|\blive\b", re.I)
+FAIBLES = re.compile(r"\s+(?:and|et|\+)\s+", re.I)
 FEAT_TITRE = re.compile(r"[\(\[](?:feat\.?|ft\.?|featuring|with|avec)\s+([^\)\]]+)[\)\]]", re.I)
 
 
@@ -195,11 +197,17 @@ def main():
                 nom = nom.replace(g, jeton)
         parts = [proteges.get(p.strip(), p.strip()) for p in SEPARATEURS.split(nom) if p.strip()]
         nom = proteges.get(nom, nom)
-        if len(parts) > 1 and any(plat(p) in seuls or p in groupes for p in parts):
-            return parts
-        if len(parts) > 1:
-            groupes_gardes[nom] += 1
-        return [nom] if nom else []
+        if not (len(parts) > 1 and any(plat(p) in seuls or p in groupes for p in parts)):
+            if len(parts) > 1:
+                groupes_gardes[nom] += 1
+            parts = [nom] if nom else []
+        # Séparateurs faibles (« and », « et », « + ») : on ne coupe que si chaque morceau du nom
+        # existe seul (« Oscar and the Wolf », « Cactus et Mammuth » restent entiers).
+        res = []
+        for p in parts:
+            sous = [x.strip() for x in FAIBLES.split(p) if x.strip()]
+            res.extend(sous if len(sous) > 1 and all(plat(x) in seuls for x in sous) else [p])
+        return res
 
     def artistes_du_morceau(r):
         noms = decouper(r["artist"])
@@ -267,38 +275,40 @@ def main():
         if disque["pid"] is None or r["playedCount"] > par_pid[disque["pid"]]["playedCount"]:
             disque["pid"] = r["persistentID"]
 
-    # 4. Éditions deluxe : ne garder que les œuvres propres.
-    cache_cat = charger("cache/catalogue.json", {})
+    # 4. Éditions deluxe et remasters : ne garder que les œuvres propres, quand l'album d'origine
+    #    est dans la bibliothèque. Si je n'ai que la deluxe, c'est mon album : elle compte en entier
+    #    (décision du 12/12/2026 : plus d'album d'origine « virtuel » tiré du catalogue).
+    origines_virtuelles, deluxe_sans_origine, deluxe_par_contenu = [], [], []
+    originales = [set(x["oeuvres"]) for x in disques]  # avant toute soustraction
     par_nom = defaultdict(list)
+    par_artiste = defaultdict(list)
     for k, disque in enumerate(disques):
         par_nom[(plat(disque["nom"]), plat(disque["artiste"]))].append(k)
-    origines_virtuelles, deluxe_sans_origine = [], []
+        if disque["genre"] == "A":
+            par_artiste[plat(disque["artiste"])].append(k)
     for k in range(len(disques)):
         dx = disques[k]
-        base = base_deluxe(dx["nom"]) if dx["genre"] == "A" else None
-        if not base:
+        if dx["genre"] != "A":
             continue
-        orig = [j for j in par_nom.get((plat(base), plat(dx["artiste"])), []) if j != k]
+        base = base_deluxe(dx["nom"])
+        orig = [j for j in par_nom.get((plat(base), plat(dx["artiste"])), []) if j != k] if base else []
+        if not orig:
+            # Deluxe sans mention dans le titre (« PLANET GOLD » contient « PLANET ») : un autre
+            # album du même artiste, d'au moins 3 morceaux, inclus à 80 % ou plus dans celui-ci.
+            moi = originales[k]
+            cand = [j for j in par_artiste[plat(dx["artiste"])] if j != k and len(originales[j]) >= 3
+                    and len(originales[j]) < len(moi) and len(originales[j] & moi) >= 0.8 * len(originales[j])
+                    and not base_deluxe(disques[j]["nom"])  # l'album marqué « deluxe » n'est pas l'original
+                    and not PAS_ORIGINAL.search(disques[j]["nom"])  # ni un best of, une BO ou un live
+                    and not (dx["annee"] and disques[j]["annee"] and dx["annee"] < disques[j]["annee"])]  # pas plus ancien
+            if cand:
+                orig = [max(cand, key=lambda j: len(originales[j]))]
+                deluxe_par_contenu.append(f"{dx['artiste']} : « {dx['nom']} » prolonge « {disques[orig[0]]['nom']} »")
         if orig:
-            o = disques[orig[0]]
-            dx["deluxe"] = o["nom"]
-            dx["oeuvres"] -= o["oeuvres"]
-            continue
-        cat = chercher_origine(cache_cat, dx["artiste"], base)
-        if not cat:
+            dx["deluxe"] = disques[orig[0]]["nom"]
+            dx["oeuvres"] -= originales[orig[0]]
+        elif base:
             deluxe_sans_origine.append(f"{dx['artiste']} : {dx['nom']}")
-            continue
-        titres = {cle_titre(t) for t in cat["titres"]}
-        communes = {w for w in dx["oeuvres"] if cle_titre(oeuvres[w]["titre"]) in titres}
-        if not communes:
-            deluxe_sans_origine.append(f"{dx['artiste']} : {dx['nom']}")
-            continue
-        disques.append({"nom": cat["nom"], "artiste": dx["artiste"], "annee": cat["annee"], "genre": "A",
-                        "oeuvres": communes, "brut": defaultdict(int), "pid": None, "virtuel": True, "pochette": cat["pochette"], "deluxe": None})
-        dx["deluxe"] = cat["nom"]
-        dx["oeuvres"] -= communes
-        origines_virtuelles.append(f"{dx['artiste']} : {cat['nom']} (depuis « {dx['nom']} »)")
-    ecrire("cache/catalogue.json", cache_cat, compact=False)
 
     for k, disque in enumerate(disques):
         for w in disque["oeuvres"]:
@@ -390,6 +400,7 @@ def main():
     ecrire("data.json", data)
 
     rapport["origines_virtuelles"] = origines_virtuelles
+    rapport["deluxe_par_contenu"] = deluxe_par_contenu
     rapport["deluxe_sans_origine"] = deluxe_sans_origine
     rapport["groupes_non_decoupes"] = [f"{n} ({c} morceaux)" for n, c in sorted(groupes_gardes.items(), key=lambda x: -x[1])]
     ecrire("rapport.json", rapport, compact=False)
@@ -407,12 +418,19 @@ def main():
                 temps_art[a] += o["total"] * o["duree"]
         rapport["top_artistes_temps"] = [f"{noms_art[a]} ({t // 3600} h)" for a, t in
                                          sorted(temps_art.items(), key=lambda x: -x[1])[:20]]
-        listes = []
-        for nom in config["artistes"]:
+        exclus = {plat(n) for n in ("Artiste inconnu", "Compilation", "Various", "Various Artists")}
+        classement = [a for a, t in sorted(temps_art.items(), key=lambda x: -x[1]) if t and plat(noms_art[a]) not in exclus]
+        cibles = classement[:config.get("top", 0)]
+        for nom in config.get("artistes", []):  # artistes ajoutés à la main, hors top
             a = i_art.get(plat(nom))
             if a is None:
                 print(f"best of : artiste introuvable « {nom} »")
-                continue
+            elif a not in cibles:
+                cibles.append(a)
+        rangs = {a: classement.index(a) + 1 for a in cibles}
+        largeur = max(2, len(str(max(rangs.values(), default=1))))
+        listes = []
+        for a in cibles:
             choix = []
             for w, o in enumerate(oeuvres):
                 if a not in o["ia"] or not favori[w]:
@@ -420,14 +438,14 @@ def main():
                 ds = [k for k in sorted(o["disques"], key=priorite_pour(w)) if not disques[k]["virtuel"]]
                 if ds and w in disques[ds[0]]["pids"]:
                     choix.append((o["total"] * o["duree"], o["total"], disques[ds[0]]["pids"][w]))
+            if not choix:
+                continue
             choix.sort(key=lambda x: (-x[0], -x[1]))
-            listes.append({"nom": noms_art[a], "pids": [c[2] for c in choix],
-                           "description": "Morceaux likés, un par œuvre, triés par temps d'écoute (singles fusionnés). "
-                                          "Générée automatiquement, ne pas modifier à la main."})
+            listes.append({"nom": f"{rangs[a]:0{largeur}d} {noms_art[a]}", "cle": noms_art[a], "pids": [c[2] for c in choix]})
         with open(os.path.join(ICI, "playlists.txt"), "w", encoding="utf-8") as f:
             f.write(config["dossier"] + "\n")
             for p in listes:
-                f.write(p["nom"].replace("\t", " ") + "\t" + ",".join(p["pids"]) + "\n")
+                f.write(p["nom"].replace("\t", " ") + "\t" + p["cle"].replace("\t", " ") + "\t" + ",".join(p["pids"]) + "\n")
         if "--sans-playlists" not in sys.argv:
             s = subprocess.run(["osascript", os.path.join(ICI, "playlists.applescript"),
                                 os.path.join(ICI, "playlists.txt")], capture_output=True, text=True, timeout=1800)
