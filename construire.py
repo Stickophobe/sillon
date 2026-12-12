@@ -52,8 +52,18 @@ def plat(s):
     return re.sub(r"[^\w]+", " ", s).strip()
 
 
+# Mentions qui ne changent pas l'enregistrement : provenance (« [From GTAVI: Original Score] »,
+# « (From the Motion Picture …) »), piste bonus, mix original. « Original Version » et « Single
+# Version » restent à part (chez Michael Jackson, l'original diffère vraiment de la version d'Xscape).
+NEUTRE = re.compile(r"\s*[\(\[](?:from\b[^\)\]]*|bonus track|original mix|original)[\)\]]|\s+-\s+from\b.*$", re.I)
+
+
+def titre_net(s):
+    return re.sub(r"\s{2,}", " ", NEUTRE.sub("", FEAT_TITRE.sub("", s or ""))).strip()
+
+
 def cle_titre(s):
-    s = FEAT_TITRE.sub("", s or "")
+    s = titre_net(s)
     s = re.sub(r"[\(\[][^\)\]]*remaster[^\)\]]*[\)\]]", "", s, flags=re.I)
     s = re.sub(r"\s+-\s+.*remaster.*$", "", s, flags=re.I)
     s = re.sub(r"[\(\[]album version[\)\]]|\s+-\s+album version$", "", s, flags=re.I)
@@ -232,13 +242,23 @@ def main():
         return a or r["artist"] or ""
 
     # 2. Œuvres.
+    # Deux provenances différentes pour un même titre (Yiruma « Variation on a Theme (From "Dance") »
+    # et « (From "Far Away") », ou les « ID » non identifiés) sont deux morceaux : on garde alors la mention.
+    FROM = re.compile(r"[\(\[]\s*(from\b[^\)\]]*)[\)\]]|\s-\s(from\b.*)$", re.I)
+    provenances = defaultdict(set)
+    for r in rows:
+        m = FROM.search(r["name"] or "")
+        provenances[(cle_titre(r["name"]), plat(artistes_du_morceau(r)[0]))].add(plat(m.group(1) or m.group(2)) if m else "")
+    ambigus = {k for k, v in provenances.items() if len(v - {""}) > 1 or k[0] == "id"}
     oeuvres, i_oeuvre, oeuvre_de = [], {}, {}
     for r in sorted(rows, key=lambda x: -x["playedCount"]):
         arts = artistes_du_morceau(r)
         cle = (cle_titre(r["name"]), plat(arts[0]))
+        if cle in ambigus:
+            cle = (plat(FEAT_TITRE.sub("", r["name"] or "")), cle[1])
         if cle not in i_oeuvre:
             i_oeuvre[cle] = len(oeuvres)
-            oeuvres.append({"titre": FEAT_TITRE.sub("", r["name"]).strip() or r["name"], "artistes": arts,
+            oeuvres.append({"titre": (titre_net(r["name"]) if cle[0] == cle_titre(r["name"]) else FEAT_TITRE.sub("", r["name"]).strip()) or r["name"], "artistes": arts,
                             "duree": round(r["duration"] or 0), "total": 0, "date": "", "ajout": "", "disques": set()})
         w = i_oeuvre[cle]
         oeuvre_de[r["persistentID"]] = w
