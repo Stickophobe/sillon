@@ -1,4 +1,5 @@
 {
   "dossier": "Best of V2",
-  "artistes": ["Justice", "Eminem", "Ludovico Einaudi", "Sofiane Pamart", "Booba"]
+  "top": 100,
+  "artistes": []
 }
