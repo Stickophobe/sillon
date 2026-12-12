@@ -486,6 +486,29 @@ def main():
                 continue
             choix.sort(key=lambda x: (-x[0], -x[1]))
             listes.append({"nom": f"{rangs[a]} {noms_art[a]}", "cle": noms_art[a], "pids": [c[2] for c in choix]})
+        # Playlist de tous les likés (une par œuvre), triée par temps d'écoute : réécrite au plus une
+        # fois par jour, sauf si la liste des morceaux change (nouveau like, like retiré).
+        if config.get("tous_les_likes"):
+            tous = []
+            for w, o in enumerate(oeuvres):
+                if not favori[w]:
+                    continue
+                ds = [k for k in sorted(o["disques"], key=priorite_pour(w)) if not disques[k]["virtuel"]]
+                if ds and w in disques[ds[0]]["pids"]:
+                    tous.append((o["total"] * o["duree"], o["total"], disques[ds[0]]["pids"][w]))
+            tous.sort(key=lambda x: (-x[0], -x[1]))
+            pids_tous = [c[2] for c in tous]
+            suivi = charger("cache/likes-etat.json", {})
+            membres = hashlib.sha1(",".join(sorted(pids_tous)).encode()).hexdigest()
+            if suivi.get("membres") != membres or suivi.get("jour") != datetime.date.today().isoformat() or "--forcer-likes" in sys.argv:
+                with open(os.path.join(ICI, "likes.txt"), "w", encoding="utf-8") as f:
+                    f.write(config["tous_les_likes"] + "\n" + ",".join(pids_tous) + "\n")
+                if "--sans-playlists" not in sys.argv and pids_tous:
+                    s = subprocess.run(["osascript", os.path.join(ICI, "playlist-likes.applescript"),
+                                        os.path.join(ICI, "likes.txt")], capture_output=True, text=True, timeout=3600)
+                    print(s.stdout.strip() or s.stderr.strip())
+                    if s.returncode == 0:
+                        ecrire("cache/likes-etat.json", {"membres": membres, "jour": datetime.date.today().isoformat()}, compact=False)
         with open(os.path.join(ICI, "playlists.txt"), "w", encoding="utf-8") as f:
             f.write(config["dossier"] + "\n")
             for p in listes:
