@@ -15,7 +15,7 @@ const CLES = { v: "vue", p: "periode", m: "mesure", g: "genre", u: "unite", a: "
 const BOUTONS = "[data-v],[data-p],[data-m],[data-g],[data-u],[data-a],[data-o],[data-t]";
 // Axes datés (écoutes jour par jour) ou non datés (calculés sur les compteurs, valables depuis toujours).
 const DATES = ["semaine", "mois", "annee"];
-const FORMES = ["classement", "camembert", "mosaique", "concentration"];  // graphiques sans axe de temps
+const FORMES = ["classement", "camembert", "mosaique", "concentration", "types", "decennies", "calendrier", "rangs"];  // graphiques sans axe de temps
 const AXES = { classement: "classement", sortie: "année de sortie", ajout: "année d'ajout", semaine: "semaine", mois: "mois", annee: "année" };
 if (![...FORMES, "sortie", "ajout", "semaine", "mois", "annee"].includes(etat.grain)) etat.grain = "classement";
 // Palette catégorielle de référence (8 teintes, ordre fixe), étapes claires et sombres.
@@ -302,19 +302,24 @@ function parts(liste, c, n) {
 function camembert(cont, liste, c) {
   const { tranches, total: tout } = parts(liste, c, 8);
   const total = tranches.reduce((s, t) => s + t.v, 0) || 1;  // 100 % = le top choisi
+  anneau(cont, tranches, `${pct(total / tout)} de tout`);
+}
+// Anneau générique : tranches [{nom, v, couleur, g?}], 100 % = leur somme.
+function anneau(cont, tranches, sousCentre) {
+  const total = tranches.reduce((s, t) => s + t.v, 0) || 1;
   const R = 92, r0 = 56, C = 110;
   let a = -Math.PI / 2, svg = `<svg viewBox="0 0 220 220" width="220" height="220" role="img" aria-label="Camembert">`;
   tranches.forEach((t, i) => {
     const da = (t.v / total) * 2 * Math.PI;
     if (da > 0.002) {
-      const a1 = a + da, g = da > Math.PI ? 1 : 0;
+      const a1 = a + Math.min(da, 2 * Math.PI - 1e-4), g = da > Math.PI ? 1 : 0;
       const p = (rr, x) => `${C + rr * Math.cos(x)} ${C + rr * Math.sin(x)}`;
       svg += `<path d="M${p(R, a)} A${R} ${R} 0 ${g} 1 ${p(R, a1)} L${p(r0, a1)} A${r0} ${r0} 0 ${g} 0 ${p(r0, a)}Z" fill="${t.couleur}" class="part" data-i="${i}"/>`;
     }
     a += da;
   });
   svg += `<text x="${C}" y="${C + 2}" text-anchor="middle" class="centre">${etat.mesure === "ecoutes" ? nombre(total) : duree(total)}</text>
-    <text x="${C}" y="${C + 20}" text-anchor="middle" class="sous-centre">${pct(total / tout)} de tout</text></svg>`;
+    <text x="${C}" y="${C + 20}" text-anchor="middle" class="sous-centre">${sousCentre}</text></svg>`;
   cont.innerHTML = `<div class="anneau">${svg}</div><ol class="legende une"></ol>`;
   const leg = cont.querySelector(".legende");
   tranches.forEach((t) => {
@@ -325,6 +330,102 @@ function camembert(cont, liste, c) {
     leg.appendChild(li);
   });
   cont.querySelectorAll(".part").forEach((el) => { const t = tranches[+el.dataset.i]; if (t.g) el.onclick = () => ouvrirFiche(t.g); });
+}
+// Toute l'écoute de la période répartie selon le disque principal de chaque morceau.
+function repartition(cont, c, cle) {
+  const somme = new Map();
+  let inconnu = 0;
+  D.oeuvres.forEach((o, w) => {
+    const v = valeur(c, w);
+    if (!v) return;
+    const d = D.disques[o[4][0]];
+    const k = d ? cle(d) : null;
+    if (k === null) { inconnu += v; return; }
+    somme.set(k, (somme.get(k) || 0) + v);
+  });
+  return { somme, inconnu };
+}
+function camembertTypes(cont, c) {
+  const { somme } = repartition(cont, c, (d) => d[3]);
+  const tranches = ["A", "E", "S"].filter((k) => somme.get(k)).map((k, i) => ({ nom: { A: "Albums", E: "EP", S: "Singles" }[k], v: somme.get(k), couleur: TEINTES[i] }));
+  anneau(cont, tranches, "toute mon écoute");
+}
+function camembertDecennies(cont, c) {
+  const { somme, inconnu } = repartition(cont, c, (d) => (d[2] > 1900 ? Math.floor(d[2] / 10) * 10 : null));
+  let decs = [...somme.keys()].sort((a, b) => b - a);  // de la plus récente à la plus ancienne
+  const tranches = decs.slice(0, 7).map((k, i) => ({ nom: `Années ${k}`, v: somme.get(k), couleur: TEINTES[i] }));
+  if (decs.length > 7) tranches.push({ nom: `Avant ${decs[6]}`, v: decs.slice(7).reduce((s, k) => s + somme.get(k), 0), couleur: GRIS });
+  anneau(cont, tranches, "année connue");
+  return inconnu;
+}
+// Calendrier : une case par jour sur 53 semaines, plus foncée quand j'ai plus écouté.
+function calendrier(cont) {
+  const RAMPE = SOMBRE ? ["#0e3d7e", "#1757ac", "#257de0", "#519ced", "#9dc8f7"] : ["#cce3fd", "#9dc8f7", "#519ced", "#2370cd", "#0f4a96"];
+  const fin = auj(), jd = new Date(fin + "T12:00:00Z").getUTCDay();
+  const debut = decale(fin, -(52 * 7 + ((jd + 6) % 7)));  // un lundi, 53 colonnes
+  const par = new Map();
+  for (const [date, l] of Object.entries(D.jours)) if (date >= debut) { let v = 0; for (const [w, n] of l) v += etat.mesure === "ecoutes" ? n : n * D.oeuvres[w][2]; par.set(date, v); }
+  const max = Math.max(0, ...par.values());
+  const L = Math.max(300, cont.clientWidth || 340), g = 18, cote = (L - g) / 53, pas = cote, c0 = cote - 1.5;
+  const H = 7 * pas + 18;
+  let svg = `<svg viewBox="0 0 ${L} ${H}" width="100%" role="img" aria-label="Calendrier d'écoute">`;
+  ["L", "", "M", "", "V", "", ""].forEach((t, i) => { if (t) svg += `<text x="0" y="${16 + i * pas + c0 - 1}" class="axe">${t}</text>`; });
+  let mois = "";
+  for (let d = debut, k = 0; d <= fin; d = decale(d, 1), k++) {
+    const col = Math.floor(k / 7), lig = k % 7, v = par.get(d) || 0;
+    const niv = v && max ? Math.min(4, Math.floor((v / max) * 5)) : -1;
+    if (d.slice(5, 7) !== mois && lig === 0) { mois = d.slice(5, 7); svg += `<text x="${g + col * pas}" y="10" class="axe">${new Date(d + "T12:00:00Z").toLocaleDateString("fr-FR", { month: "short" }).replace(".", "")}</text>`; }
+    const avantSuivi = d < D.debut;
+    svg += `<rect x="${g + col * pas}" y="${16 + lig * pas}" width="${c0}" height="${c0}" rx="1.5" fill="${niv < 0 ? "var(--trait)" : RAMPE[niv]}"${avantSuivi ? ' opacity=".35"' : ""} data-d="${d}" data-v="${v}" class="jour"/>`;
+  }
+  cont.innerHTML = svg + `</svg><div class="bulle" hidden></div><div class="echelle">Moins ${["var(--trait)", ...RAMPE].map((x) => `<i style="background:${x}"></i>`).join("")} Plus</div>`;
+  const bulle = cont.querySelector(".bulle");
+  cont.querySelectorAll(".jour").forEach((el) => {
+    const montrer = () => {
+      const d = el.dataset.d, v = +el.dataset.v;
+      bulle.innerHTML = `<b>${new Date(d + "T12:00:00Z").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}</b><br>${d < D.debut ? "Avant le début du suivi" : v ? fmtMesure(v) : "Rien d'écouté"}`;
+      bulle.hidden = false;
+      bulle.style.left = Math.min(55, (el.getAttribute("x") / L) * 100) + "%";
+    };
+    el.addEventListener("mouseenter", montrer);
+    el.addEventListener("click", montrer);
+  });
+  cont.onmouseleave = () => { bulle.hidden = true; };
+}
+// Évolution des rangs : place de chacun des 8 premiers du top, semaine après semaine (26 au plus).
+function rangs(cont, liste) {
+  const lundi = (d) => cleCase(d, "semaine");
+  const semaines = [];
+  for (let d = lundi(D.debut); d <= auj(); d = decale(d, 7)) semaines.push(d);
+  const sem = semaines.slice(-26);
+  if (sem.length < 2) { cont.innerHTML = `<p class="note vide-graphe">Il faut au moins deux semaines d'écoutes datées. Le suivi a commencé le ${dateFr(D.debut)} : premières courbes la semaine prochaine, ou tout l'historique dès l'arrivée de l'export Apple.</p>`; return; }
+  const series = liste.slice(0, 8).map((g, k) => ({ g, couleur: TEINTES[k], r: [] }));
+  for (const d of sem) {
+    const pos = new Map();
+    trier(compter(d, decale(d, 7))).slice(0, 50).forEach((x, k) => pos.set(x.type + x.id, k + 1));
+    series.forEach((s) => s.r.push(pos.get(s.g.type + s.g.id) ?? null));
+  }
+  const MAXR = 20, L = Math.max(300, cont.clientWidth || 340), H = 230, g = 26, dr = 10, haut = 10, bas = 22;
+  const x = (i) => g + ((L - g - dr) * i) / (sem.length - 1), y = (r) => haut + ((H - haut - bas) * (r - 1)) / (MAXR - 1);
+  let svg = `<svg viewBox="0 0 ${L} ${H}" width="100%" role="img" aria-label="Évolution des rangs">`;
+  for (const r of [1, 5, 10, 15, 20]) svg += `<line x1="${g}" x2="${L - dr}" y1="${y(r)}" y2="${y(r)}" class="grille"/><text x="${g - 6}" y="${y(r) + 4}" text-anchor="end" class="axe">${r}</text>`;
+  const chaque = Math.max(1, Math.ceil(sem.length / 6));
+  sem.forEach((d, i) => { if (i % chaque === 0) svg += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" class="axe">${etiquette(d, "semaine")}</text>`; });
+  for (const s of series) {
+    let d = "", leve = true;
+    s.r.forEach((r, i) => { if (r === null || r > MAXR) { leve = true; return; } d += `${leve ? "M" : "L"}${x(i).toFixed(1)} ${y(r).toFixed(1)}`; leve = false; });
+    svg += `<path d="${d}" fill="none" stroke="${s.couleur}" stroke-width="2" stroke-linejoin="round"/>`;
+    s.r.forEach((r, i) => { if (r !== null && r <= MAXR) svg += `<circle cx="${x(i)}" cy="${y(r)}" r="4" fill="${s.couleur}" class="anneau-pt"><title>${echap(s.g.titre)} : ${r}e la semaine du ${dateFr(sem[i])}</title></circle>`; });
+  }
+  cont.innerHTML = svg + `</svg><ol class="legende"></ol>`;
+  const leg = cont.querySelector(".legende");
+  series.forEach((s) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<i style="background:${s.couleur}"></i><span></span>`;
+    li.querySelector("span").textContent = s.g.titre;
+    li.onclick = () => ouvrirFiche(s.g);
+    leg.appendChild(li);
+  });
 }
 // Mosaïque (treemap au carré) : chaque rectangle a l'aire de sa valeur.
 function mosaique(cont, liste) {
@@ -446,6 +547,26 @@ function rendreGraphique(b, liste, c) {
     zone.innerHTML = `<h3>Top ${liste.length} ${quoi0} : partage de mon ${mesure0} ${quand}</h3><div class="forme"></div>
       <p class="note">100 % = le top ${liste.length} choisi ; au centre, son poids dans toute mon écoute. Un morceau partagé (featuring, single repris sur un album) compte pour le mieux classé.</p>`;
     camembert(zone.querySelector(".forme"), liste, c);
+    return;
+  }
+  if (etat.grain === "types" || etat.grain === "decennies") {
+    const t = etat.grain === "types";
+    zone.innerHTML = `<h3>Mon ${mesure0} ${quand} par ${t ? "type de disque" : "décennie de sortie"}</h3><div class="forme"></div><p class="note"></p>`;
+    const inconnu = t ? camembertTypes(zone.querySelector(".forme"), c) : camembertDecennies(zone.querySelector(".forme"), c);
+    zone.querySelector(".note").textContent = "Chaque morceau compte une fois, pour son disque principal (l'album d'origine s'il est dans ma bibliothèque)."
+      + (inconnu ? ` Sans année de sortie : ${fmtMesure(inconnu)}.` : "") + " Toute mon écoute, sans tenir compte de la vue ni du top.";
+    return;
+  }
+  if (etat.grain === "calendrier") {
+    zone.innerHTML = `<h3>Calendrier : mon ${mesure0} jour par jour</h3><div class="forme trace"></div>
+      <p class="note">Toute mon écoute sur les 12 derniers mois. Les jours d'avant le ${dateFr(D.debut)} (début du suivi) sont pâlis : l'export Apple les remplira.</p>`;
+    calendrier(zone.querySelector(".forme"));
+    return;
+  }
+  if (etat.grain === "rangs") {
+    zone.innerHTML = `<h3>Évolution des rangs : top ${Math.min(8, liste.length)} ${quoi0}, par semaine</h3><div class="forme trace"></div>
+      <p class="note">Place de chacun dans le classement de la semaine (20 premières places). Une courbe interrompue = sorti du top 20 cette semaine-là.</p>`;
+    rangs(zone.querySelector(".forme"), liste);
     return;
   }
   if (etat.grain === "mosaique") {

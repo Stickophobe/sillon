@@ -90,3 +90,6 @@ li.el .rang { display:flex; flex-direction:column; align-items:flex-end; line-he
 .anneau-pt { stroke:var(--fond); stroke-width:2; }
 .centre { font-size:19px; }
 .sous-centre { fill:var(--doux); font-size:11px; }
+.echelle { display:flex; align-items:center; gap:3px; justify-content:flex-end; font-size:11px; color:var(--doux); margin:6px 0 2px; }
+.echelle i { display:inline-block; width:10px; height:10px; border-radius:2px; }
+.vide-graphe { padding:18px 6px; text-align:center; }
