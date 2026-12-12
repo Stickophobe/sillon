@@ -453,7 +453,6 @@ def main():
             elif a not in cibles:
                 cibles.append(a)
         rangs = {a: classement.index(a) + 1 for a in cibles}
-        largeur = max(2, len(str(max(rangs.values(), default=1))))
         listes = []
         for a in cibles:
             choix = []
@@ -466,7 +465,7 @@ def main():
             if not choix:
                 continue
             choix.sort(key=lambda x: (-x[0], -x[1]))
-            listes.append({"nom": f"{rangs[a]:0{largeur}d} {noms_art[a]}", "cle": noms_art[a], "pids": [c[2] for c in choix]})
+            listes.append({"nom": f"{rangs[a]} {noms_art[a]}", "cle": noms_art[a], "pids": [c[2] for c in choix]})
         with open(os.path.join(ICI, "playlists.txt"), "w", encoding="utf-8") as f:
             f.write(config["dossier"] + "\n")
             for p in listes:
