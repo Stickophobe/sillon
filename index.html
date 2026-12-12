@@ -5,42 +5,62 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Écoutes">
+<meta name="apple-mobile-web-app-title" content="Sillon">
 <meta name="theme-color" content="#7a2e55">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-180.png">
 <link rel="stylesheet" href="style.css">
-<title>Écoutes</title>
+<title>Sillon</title>
 </head>
 <body>
 <header>
-  <h1>Écoutes</h1>
+  <h1>Sillon</h1>
   <div class="segments" id="vues">
-    <button data-v="morceaux" class="actif">Morceaux</button>
+    <button data-v="morceaux">Morceaux</button>
     <button data-v="albums">Albums</button>
     <button data-v="artistes">Artistes</button>
   </div>
-  <div class="puces" id="periodes">
-    <button data-p="7">7 jours</button>
-    <button data-p="30">30 jours</button>
-    <button data-p="annee">Cette année</button>
-    <button data-p="tout" class="actif">Toujours</button>
+  <div class="puces" id="genres">
+    <button data-g="A">Albums</button>
+    <button data-g="E">EP</button>
+    <button data-g="S">Singles</button>
+    <button data-g="tous">Tous</button>
   </div>
   <div class="ligne">
-    <div class="segments petit" id="mesures">
-      <button data-m="ecoutes" class="actif">Écoutes</button>
-      <button data-m="duree">Durée</button>
+    <div class="puces">
+      <button data-p="7">7 j</button>
+      <button data-p="30">30 j</button>
+      <button data-p="annee">Année</button>
+      <button data-p="tout">Toujours</button>
     </div>
-    <input id="filtre" type="search" placeholder="Filtrer" autocomplete="off">
+    <span id="total" title="Temps d'écoute de la sélection, chaque morceau compté une fois"></span>
   </div>
+  <div class="ligne">
+    <div class="segments petit">
+      <button data-m="ecoutes">Écoutes</button>
+      <button data-m="duree">Durée</button>
+      <button data-m="moyenne">Moyenne</button>
+    </div>
+    <div class="segments petit" id="unites">
+      <button data-u="h" aria-label="Durées en heures">h</button>
+      <button data-u="j" aria-label="Durées en jours">j</button>
+    </div>
+    <select id="top" aria-label="Taille du classement">
+      <option value="10">Top 10 ▾</option>
+      <option value="100">Top 100 ▾</option>
+      <option value="1000">Top 1 000 ▾</option>
+    </select>
+  </div>
+  <input id="filtre" type="search" placeholder="Rechercher un titre, un album, un artiste" autocomplete="off">
   <p id="info"></p>
 </header>
 <main><ol id="liste"></ol></main>
 <div id="fiche" hidden>
   <div class="fiche-boite">
     <button id="fermer" aria-label="Fermer">×</button>
-    <h2 id="fiche-titre"></h2>
-    <p id="fiche-sous"></p>
+    <div class="fiche-tete"><div id="fiche-img"></div><div><h2 id="fiche-titre"></h2><p id="fiche-sous"></p></div></div>
+    <p id="fiche-note"></p>
+    <h3 id="fiche-sous-titre"></h3>
     <ol id="fiche-liste"></ol>
   </div>
 </div>
