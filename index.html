@@ -61,12 +61,15 @@
     </select>
   </div>
   <div class="ligne" id="reglages-graphe" hidden>
-    <div class="segments petit">
-      <button data-r="semaine">Semaine</button>
-      <button data-r="mois">Mois</button>
-      <button data-r="annee">Année</button>
-    </div>
-    <div class="segments petit">
+    <select id="axe" aria-label="Type de graphique">
+      <option value="classement">Classement ▾</option>
+      <option value="sortie">Par année de sortie ▾</option>
+      <option value="ajout">Par année d'ajout ▾</option>
+      <option value="semaine">Par semaine ▾</option>
+      <option value="mois">Par mois ▾</option>
+      <option value="annee">Par année ▾</option>
+    </select>
+    <div class="segments petit" id="types">
       <button data-t="empile">Empilé</button>
       <button data-t="parts">Parts</button>
       <button data-t="total">Tout</button>
@@ -81,7 +84,7 @@
     <button id="fermer" aria-label="Fermer">×</button>
     <div class="fiche-tete"><div id="fiche-img"></div><div><h2 id="fiche-titre"></h2><p id="fiche-sous"></p></div></div>
     <p id="fiche-note"></p>
-    <h3>Écoute par semaine</h3>
+    <h3 id="fiche-trace-titre">Écoute par semaine</h3>
     <div id="fiche-trace" class="trace"></div>
     <h3 id="fiche-sous-titre"></h3>
     <ol id="fiche-liste"></ol>

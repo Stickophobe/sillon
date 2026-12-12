@@ -1,4 +1,21 @@
 {
+ "best_of": [
+  "ABBA : « ABBA Gold: Greatest Hits » garde 0 morceau(x) sur 1",
+  "The Bloody Beetroots : « Best of… Remixes » garde 17 morceau(x) sur 18",
+  "Queen : « Greatest Hits III » garde 7 morceau(x) sur 17",
+  "The Bloody Beetroots : « Best of... (Remixes) » garde 22 morceau(x) sur 23",
+  "Eminem : « Curtain Call: The Hits » garde 8 morceau(x) sur 24",
+  "John Carpenter : « Anthology (Movie Themes 1974–1998) » garde 12 morceau(x) sur 13",
+  "Marilyn Manson : « Lest We Forget (The Best Of) » garde 3 morceau(x) sur 17",
+  "Michael Jackson : « The Essential Michael Jackson » garde 0 morceau(x) sur 9",
+  "Mr. Oizo : « Wrong Cops: Best Of » garde 6 morceau(x) sur 21",
+  "The Prodigy : « Their Law: The Singles 1990–2005 » garde 16 morceau(x) sur 31",
+  "Queen : « Greatest Hits » garde 1 morceau(x) sur 17",
+  "Queen : « Greatest Hits II » garde 1 morceau(x) sur 17",
+  "Salut c'est cool : « The Very Best Of » garde 8 morceau(x) sur 11",
+  "SebastiAn : « The EP Collection » garde 5 morceau(x) sur 11",
+  "The Pointer Sisters : « The Best of the Pointer Sisters » garde 17 morceau(x) sur 18"
+ ],
  "deluxe_par_contenu": [
   "Booba : « Futur 2.0 (Deluxe) » prolonge « Futur »",
   "Boys Noize : « Out of the Black: The Remixes » prolonge « Out of the Black - The Remixes »",
@@ -109,7 +126,7 @@
   "Zoufris Maracas : Prison dorée (Nouvelle édition)",
   "50 Cent & G-Unit : God's Plan (Collectors Edition)"
  ],
- "genere": "2026-12-12T02:27",
+ "genere": "2026-12-12T02:39",
  "groupes_non_decoupes": [
   "Chase & Status (70 morceaux)",
   "Polo & Pan (63 morceaux)",
@@ -426,27 +443,5 @@
   "Sammy W & Alex E (1 morceaux)",
   "Wild Culture & Karmin (1 morceaux)"
  ],
- "origines_virtuelles": [],
- "top_artistes_temps": [
-  "Justice (396 h)",
-  "Eminem (330 h)",
-  "Ludovico Einaudi (299 h)",
-  "Sofiane Pamart (275 h)",
-  "Booba (251 h)",
-  "Vald (217 h)",
-  "Slipknot (186 h)",
-  "Yann Tiersen (186 h)",
-  "System Of A Down (178 h)",
-  "Daft Punk (173 h)",
-  "The Prodigy (165 h)",
-  "Gojira (164 h)",
-  "Boys Noize (145 h)",
-  "Stupeflip (144 h)",
-  "Korn (138 h)",
-  "Fakear (125 h)",
-  "Synapson (123 h)",
-  "Guts (122 h)",
-  "The Bloody Beetroots (122 h)",
-  "Nekfeu (120 h)"
- ]
+ "origines_virtuelles": []
 }

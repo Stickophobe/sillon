@@ -6,13 +6,17 @@
 
 const PREF = "sillon-reglages";
 const etat = Object.assign({ vue: "morceaux", periode: "tout", mesure: "duree", aff: "total", unite: "h", top: "100",
-  genre: "A", mode: "liste", grain: "semaine", graphe: "empile", filtre: "" }, JSON.parse(localStorage.getItem(PREF) || "{}"));
+  genre: "A", mode: "liste", grain: "classement", graphe: "empile", filtre: "" }, JSON.parse(localStorage.getItem(PREF) || "{}"));
 if (etat.mesure === "moyenne") etat.mesure = "duree";
+if (!["classement", "sortie", "ajout", "semaine", "mois", "annee"].includes(etat.grain)) etat.grain = "classement";
 etat.filtre = "";
 let D = null, oeuvresArtiste = null;
 const $ = (s) => document.querySelector(s);
-const CLES = { v: "vue", p: "periode", m: "mesure", g: "genre", u: "unite", a: "aff", o: "mode", r: "grain", t: "graphe" };
-const BOUTONS = "[data-v],[data-p],[data-m],[data-g],[data-u],[data-a],[data-o],[data-r],[data-t]";
+const CLES = { v: "vue", p: "periode", m: "mesure", g: "genre", u: "unite", a: "aff", o: "mode", t: "graphe" };
+const BOUTONS = "[data-v],[data-p],[data-m],[data-g],[data-u],[data-a],[data-o],[data-t]";
+// Axes datés (écoutes jour par jour) ou non datés (calculés sur les compteurs, valables depuis toujours).
+const DATES = ["semaine", "mois", "annee"];
+const AXES = { classement: "classement", sortie: "année de sortie", ajout: "année d'ajout", semaine: "semaine", mois: "mois", annee: "année" };
 // Palette catégorielle de référence (8 teintes, ordre fixe), étapes claires et sombres.
 const SOMBRE = matchMedia("(prefers-color-scheme: dark)").matches;
 const TEINTES = SOMBRE ? ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
@@ -39,6 +43,7 @@ function duree(s) {
   if (s < 60) return `${Math.round(s)} s`;
   return `${m} min`;
 }
+const BEST = "ses albums d'origine";  // marqueur des best of dans data.json
 const GENRES = { A: "Album", E: "EP", S: "Single" };
 
 // ---------------------------------------------------------------- périodes
@@ -81,7 +86,7 @@ function groupes(c) {
       if (!n) return;
       let sous = `${d[1]}${d[2] ? " · " + d[2] : ""}`;
       if (etat.genre === "tous") sous += ` · ${GENRES[d[3]]}`;
-      if (d[6]) sous += " · deluxe";
+      if (d[6]) sous += d[6] === BEST ? " · best of" : " · deluxe";
       res.push({ type: "d", id: k, oeuvres: d[7], n, t, titre: d[0], sous, image: d[4] });
     });
   } else {
@@ -149,6 +154,8 @@ function rendre() {
     b.classList.toggle("actif", etat[CLES[k]] === v);
   });
   $("#top").value = etat.top;
+  $("#axe").value = etat.grain;
+  $("#types").hidden = etat.grain === "classement";
   $("#genres").hidden = etat.vue !== "albums";
   document.querySelectorAll("[data-a]").forEach((b) => { b.disabled = etat.vue === "morceaux"; });
   $("#reglages-graphe").hidden = etat.mode !== "graphique";
@@ -170,7 +177,7 @@ function rendre() {
   rendreNouveautes(b, c);
   const ol = $("#liste");
   ol.innerHTML = "";
-  if (etat.mode === "graphique") { rendreGraphique(b, liste); return; }
+  if (etat.mode === "graphique") { rendreGraphique(b, liste, c); return; }
   $("#graphique").innerHTML = "";
 
   let avant;
@@ -213,7 +220,7 @@ function cleCase(date, grain) {
   return decale(date, -((d.getUTCDay() + 6) % 7));  // lundi de la semaine
 }
 function etiquette(cle, grain) {
-  if (grain === "annee") return cle;
+  if (!DATES.includes(grain) || grain === "annee") return cle;
   if (grain === "mois") return new Date(cle + "-15T12:00:00Z").toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
   return cle.slice(8, 10) + "/" + cle.slice(5, 7);
 }
@@ -237,9 +244,44 @@ function agreger(debut, series, grain) {  // séries : [{ws:Set}] → {cles, val
   }
   return { cles, val };
 }
+// Répartition des compteurs de la période (c) selon l'année de sortie ou d'ajout de chaque morceau.
+function agregerAnnees(series, grain, c) {
+  const an = (w) => {
+    const o = D.oeuvres[w];
+    if (grain === "ajout") return o[6] ? +o[6].slice(0, 4) : 0;
+    const d = D.disques[o[4][0]];
+    return d ? d[2] : 0;
+  };
+  let min = 1e4, max = 0;
+  series.forEach((s) => s.ws.forEach((w) => { if (c[w]) { const a = an(w); if (a > 1900) { min = Math.min(min, a); max = Math.max(max, a); } } }));
+  if (!max) return { cles: [], val: series.map(() => []) };
+  const cles = [];
+  for (let a = min; a <= max; a++) cles.push(String(a));
+  const val = series.map((s) => {
+    const v = new Float64Array(cles.length);
+    s.ws.forEach((w) => { const a = an(w); if (c[w] && a >= min) v[a - min] += etat.mesure === "ecoutes" ? c[w] : c[w] * D.oeuvres[w][2]; });
+    return v;
+  });
+  return { cles, val };
+}
+// Classement en barres horizontales, une seule teinte (chaque barre porte son nom et sa valeur).
+function classement(cont, liste) {
+  const max = liste.length ? cleTri(liste[0]) : 0;
+  cont.innerHTML = "";
+  liste.forEach((g, k) => {
+    const el = document.createElement("div");
+    el.className = "hbarre";
+    el.innerHTML = `<span class="n">${k + 1}</span><span class="nom"></span><span class="val">${principal(g)}</span>
+      <span class="piste"><span style="width:${max ? Math.max(0.8, (cleTri(g) / max) * 100) : 0}%;background:${TEINTES[0]}"></span></span>`;
+    el.querySelector(".nom").textContent = g.titre;
+    el.onclick = () => ouvrirFiche(g);
+    cont.appendChild(el);
+  });
+}
 function barres(cont, { cles, val }, series, grain, parts) {
   const L = Math.max(300, cont.clientWidth || 340), H = 200, g = 46, bas = 22, haut = 8;
   const n = cles.length;
+  if (!n) { cont.innerHTML = `<p class="note">Rien à afficher.</p>`; return; }
   const tot = cles.map((_, i) => series.reduce((s, _, k) => s + val[k][i], 0));
   const max = parts ? 1 : Math.max(etat.mesure === "ecoutes" ? 1 : 60, ...tot);
   const pas = (L - g) / n, larg = Math.min(28, Math.max(3, pas * 0.68));
@@ -272,7 +314,9 @@ function barres(cont, { cles, val }, series, grain, parts) {
     const montrer = () => {
       const i = +r.dataset.i;
       const lignes = series.map((s, j) => [s, val[j][i]]).filter((x) => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 6);
-      bulle.innerHTML = `<b>${grain === "semaine" ? "Semaine du " + dateFr(cles[i]) : etiquette(cles[i], grain)}</b>` +
+      const tete = grain === "semaine" ? "Semaine du " + dateFr(cles[i]) : grain === "sortie" ? "Sorti en " + cles[i]
+        : grain === "ajout" ? "Ajouté en " + cles[i] : etiquette(cles[i], grain);
+      bulle.innerHTML = `<b>${tete}</b>` +
         (lignes.length ? lignes.map(([s, v]) => `<br><i style="background:${s.couleur}"></i>${echap(s.nom)} : ${fmt(parts ? v / tot[i] : v)}`).join("") : "<br>Rien d'écouté");
       bulle.hidden = false;
       bulle.style.left = Math.min(55, Math.max(0, ((g + i * pas - 60) / L) * 100)) + "%";
@@ -282,8 +326,16 @@ function barres(cont, { cles, val }, series, grain, parts) {
   });
   cont.onmouseleave = () => { bulle.hidden = true; };
 }
-function rendreGraphique(b, liste) {
+function rendreGraphique(b, liste, c) {
   const zone = $("#graphique");
+  const quoi0 = { morceaux: "morceaux", albums: "disques", artistes: "artistes" }[etat.vue];
+  if (etat.grain === "classement") {
+    const n = Math.min(liste.length, 25);
+    zone.innerHTML = `<h3>Top ${n} ${quoi0} : ${etat.mesure === "ecoutes" ? "écoutes" : "temps d'écoute"}${b.debut ? "" : " depuis toujours"}</h3><div class="hbarres"></div>
+      ${liste.length > 25 ? `<p class="note">Les 25 premiers du top ${liste.length}. Touche une barre pour la fiche.</p>` : ""}`;
+    classement(zone.querySelector(".hbarres"), liste.slice(0, 25));
+    return;
+  }
   const debut = b.debut && b.debut > D.debut ? b.debut : D.debut;
   let series;
   if (etat.graphe === "total") {
@@ -299,9 +351,18 @@ function rendreGraphique(b, liste) {
   const quoi = { morceaux: "morceaux", albums: "disques", artistes: "artistes" }[etat.vue];
   const titre = etat.graphe === "total" ? "Tout mon temps d'écoute" : `Top ${liste.length} ${quoi}`;
   const mesure = etat.mesure === "ecoutes" ? "écoutes" : "temps d'écoute";
-  zone.innerHTML = `<h3>${titre} : ${etat.graphe === "parts" ? "part du " + mesure : mesure} par ${{ semaine: "semaine", mois: "mois", annee: "année" }[etat.grain]}</h3>
+  zone.innerHTML = `<h3>${titre} : ${etat.graphe === "parts" ? "part du " + mesure : mesure} par ${AXES[etat.grain]}</h3>
     <div class="trace"></div><p class="note">Écoutes datées depuis le ${dateFr(D.debut)}. Touche une barre pour le détail.</p><ol class="legende"></ol>`;
-  barres(zone.querySelector(".trace"), agreger(debut, series, etat.grain), series, etat.grain, etat.graphe === "parts");
+  const date = DATES.includes(etat.grain);
+  const donnees = date ? agreger(debut, series, etat.grain) : agregerAnnees(series, etat.grain, c);
+  if (!date) {
+    zone.querySelector(".note").textContent = etat.grain === "ajout"
+      ? "Chaque écoute est rangée à l'année où le morceau est entré dans ma bibliothèque. Avril 2017 regroupe tout ce qui était là avant (passage à Apple Music)."
+      : "Chaque écoute est rangée à l'année de sortie du disque principal du morceau.";
+  } else if (D.debut >= auj()) {
+    zone.querySelector(".note").textContent = `Pas encore d'écoutes datées : le suivi jour par jour a commencé le ${dateFr(D.debut)}. En attendant, essaie « Par année de sortie » ou « Par année d'ajout ».`;
+  }
+  barres(zone.querySelector(".trace"), donnees, series, etat.grain, etat.graphe === "parts");
   if (etat.graphe !== "total") {
     const leg = zone.querySelector(".legende");
     series.forEach((s) => {
@@ -342,15 +403,21 @@ function ouvrirFiche(g) {
     const max = items.length ? cleTri(items[0]) : 0;
     items.forEach((x, k) => ol.appendChild(ligne(k + 1, x, max)));
     note = `${duree(g.t)} · ${nombre(g.n)} écoutes · en moyenne ${duree(g.t / g.oeuvres.length)} et ${nombreCourt(g.n / g.oeuvres.length)} écoutes par morceau`;
-    if (g.type === "d" && D.disques[g.id][6]) note += ` · édition prolongée : seuls les morceaux absents de « ${D.disques[g.id][6]} » comptent ici`;
+    if (g.type === "d" && D.disques[g.id][6] === BEST) note += " · best of : seuls les morceaux absents de mes albums et EP comptent ici";
+    else if (g.type === "d" && D.disques[g.id][6]) note += ` · édition prolongée : seuls les morceaux absents de « ${D.disques[g.id][6]} » comptent ici`;
     $("#fiche-sous-titre").textContent = "Morceaux";
   }
   $("#fiche-sous").textContent = sous;
   $("#fiche-note").textContent = note;
   $("#fiche").hidden = false;
-  // Courbe d'écoute de l'élément, par semaine, depuis le début du suivi.
+  // Courbe de l'élément : par semaine si des écoutes sont datées, sinon, pour un artiste, son
+  // temps d'écoute selon l'année de sortie des morceaux (le profil de sa carrière chez moi).
   const s = [{ nom: g.titre, ws: new Set(g.oeuvres), couleur: TEINTES[0] }];
-  barres($("#fiche-trace"), agreger(D.debut, s, "semaine"), s, "semaine", false);
+  const date = D.debut < auj();
+  const axe = date ? "semaine" : g.type === "a" ? "sortie" : null;
+  $("#fiche-trace-titre").hidden = $("#fiche-trace").hidden = !axe;
+  $("#fiche-trace-titre").textContent = date ? "Écoute par semaine" : "Écoute par année de sortie";
+  if (axe) barres($("#fiche-trace"), date ? agreger(D.debut, s, "semaine") : agregerAnnees(s, "sortie", c), s, axe, false);
 }
 
 function demarrer() {
@@ -358,11 +425,12 @@ function demarrer() {
     b.onclick = () => {
       const [k, v] = Object.entries(b.dataset)[0];
       etat[CLES[k]] = v;
-      if (!"uart".includes(k)) window.scrollTo(0, 0);
+      if (!"uat".includes(k)) window.scrollTo(0, 0);
       rendre();
     };
   });
   $("#top").onchange = (e) => { etat.top = e.target.value; rendre(); };
+  $("#axe").onchange = (e) => { etat.grain = e.target.value; rendre(); };
   let t;
   $("#filtre").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { etat.filtre = e.target.value.trim(); rendre(); }, 150); };
   $("#fermer").onclick = () => { $("#fiche").hidden = true; };

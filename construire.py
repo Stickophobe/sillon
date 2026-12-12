@@ -41,6 +41,7 @@ MOTS_DELUXE = r"deluxe|expanded|bonus|special edition|édition|edition|anniversa
 DELUXE_PAR = re.compile(r"\s*[\(\[][^\)\]]*(?:" + MOTS_DELUXE + r")[^\)\]]*[\)\]]", re.I)
 DELUXE_FIN = re.compile(r"\s+(?:deluxe|reloaded|(?:é|e)dition \w+)$", re.I)
 SEPARATEURS = re.compile(r"\s*(?:,|&|\bx\b|\bvs\.?|\bversus\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s+|\s+/\s+", re.I)
+BEST_OF = re.compile(r"\b(?:best of|greatest|hits|essential|anthology|the very best|collection|singles)\b", re.I)
 PAS_ORIGINAL = re.compile(r"essential|best of|greatest|hits|soundtrack|anthology|collection|motion picture|\blive\b", re.I)
 FAIBLES = re.compile(r"\s+(?:and|et|\+)\s+", re.I)
 FEAT_TITRE = re.compile(r"[\(\[](?:feat\.?|ft\.?|featuring|with|avec)\s+([^\)\]]+)[\)\]]", re.I)
@@ -238,13 +239,15 @@ def main():
         if cle not in i_oeuvre:
             i_oeuvre[cle] = len(oeuvres)
             oeuvres.append({"titre": FEAT_TITRE.sub("", r["name"]).strip() or r["name"], "artistes": arts,
-                            "duree": round(r["duration"] or 0), "total": 0, "date": "", "disques": set()})
+                            "duree": round(r["duration"] or 0), "total": 0, "date": "", "ajout": "", "disques": set()})
         w = i_oeuvre[cle]
         oeuvre_de[r["persistentID"]] = w
         o = oeuvres[w]
         o["total"] += r["playedCount"]
         if r["playedDate"] and r["playedDate"] > o["date"]:
             o["date"] = r["playedDate"]
+        if r.get("dateAdded") and (not o["ajout"] or r["dateAdded"] < o["ajout"]):
+            o["ajout"] = r["dateAdded"]  # première entrée du morceau dans la bibliothèque
 
     # 3. Disques de la bibliothèque.
     disques, i_disque = [], {}
@@ -309,6 +312,22 @@ def main():
             dx["oeuvres"] -= originales[orig[0]]
         elif base:
             deluxe_sans_origine.append(f"{dx['artiste']} : {dx['nom']}")
+
+    # Best of (« Curtain Call: The Hits ») : même logique que les deluxe, ils ne gardent que les
+    # morceaux qui ne figurent sur aucun album ni EP « normal » de la bibliothèque. Les singles ne
+    # comptent pas : les inédits d'un best of sortent souvent aussi en single.
+    best_of = []
+    normaux = set()
+    for k, x in enumerate(disques):
+        if x["genre"] in "AE" and not BEST_OF.search(x["nom"]):
+            normaux |= originales[k]
+    for k, x in enumerate(disques):
+        if x["genre"] == "A" and BEST_OF.search(x["nom"]):
+            avant = len(x["oeuvres"])
+            x["oeuvres"] -= normaux
+            if len(x["oeuvres"]) < avant:
+                x["deluxe"] = x["deluxe"] or "ses albums d'origine"
+                best_of.append(f"{x['artiste']} : « {x['nom']} » garde {len(x['oeuvres'])} morceau(x) sur {avant}")
 
     for k, disque in enumerate(disques):
         for w in disque["oeuvres"]:
@@ -385,7 +404,7 @@ def main():
     sortie_oeuvres = []
     for w, o in enumerate(oeuvres):
         ds = sorted(o["disques"], key=priorite_pour(w))
-        sortie_oeuvres.append([o["titre"], o["ia"], o["duree"], o["total"], ds, o["date"][:10]])
+        sortie_oeuvres.append([o["titre"], o["ia"], o["duree"], o["total"], ds, o["date"][:10], o["ajout"][:7]])
 
     jours_sortie = {}
     for date, ecoutes in jours.items():
@@ -401,6 +420,7 @@ def main():
 
     rapport["origines_virtuelles"] = origines_virtuelles
     rapport["deluxe_par_contenu"] = deluxe_par_contenu
+    rapport["best_of"] = best_of
     rapport["deluxe_sans_origine"] = deluxe_sans_origine
     rapport["groupes_non_decoupes"] = [f"{n} ({c} morceaux)" for n, c in sorted(groupes_gardes.items(), key=lambda x: -x[1])]
     ecrire("rapport.json", rapport, compact=False)

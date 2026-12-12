@@ -66,3 +66,12 @@ li.el .rang { display:flex; flex-direction:column; align-items:flex-end; line-he
 .legende { display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; padding:0 4px 12px; }
 .legende li { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
 .ligne[hidden], section:empty { display:none; }
+#axe { appearance:none; -webkit-appearance:none; border:0; border-radius:10px; padding:7px 12px; font:inherit; font-size:13px; font-weight:600; background:var(--carte); color:var(--texte); }
+#types[hidden], #fiche-trace[hidden], #fiche-trace-titre[hidden] { display:none; }
+.hbarres { display:flex; flex-direction:column; gap:7px; padding:2px 4px 12px; }
+.hbarre { display:grid; grid-template-columns:22px 1fr auto; column-gap:8px; row-gap:3px; align-items:baseline; cursor:pointer; }
+.hbarre .n { color:var(--doux); font-size:12px; text-align:right; font-variant-numeric:tabular-nums; }
+.hbarre .nom { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hbarre .val { font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+.hbarre .piste { grid-column:2 / 4; height:8px; }
+.hbarre .piste span { display:block; height:100%; border-radius:0 4px 4px 0; }
