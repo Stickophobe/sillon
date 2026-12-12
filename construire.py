@@ -411,6 +411,11 @@ def main():
         if r.get("favorited"):
             favori[oeuvre_de[r["persistentID"]]] = True
     config = charger("best-of.json", None)
+    if config and not any(favori.values()):
+        # Garde-fou : bibliothèque lue sans le champ « favorited » (vieux dump, extraction partielle) :
+        # on ne touche pas aux playlists plutôt que de les vider.
+        print("best of : aucun favori lu, playlists laissées telles quelles")
+        config = None
     if config:
         temps_art = defaultdict(int)
         for o in oeuvres:

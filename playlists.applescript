@@ -15,6 +15,12 @@ on run argv
 	set AppleScript's text item delimiters to linefeed
 	set lignes to text items of texte
 	set nomDossier to item 1 of lignes
+	-- Garde-fou : un fichier sans aucune playlist viderait le dossier ; on refuse.
+	set nbListes to 0
+	repeat with i from 2 to count of lignes
+		if item i of lignes is not "" then set nbListes to nbListes + 1
+	end repeat
+	if nbListes < 1 then return "fichier sans playlist : rien n'est modifié"
 	set journal to {}
 	set modifiees to 0
 	tell application "Music"
@@ -81,7 +87,7 @@ on run argv
 			end if
 		end repeat
 	end tell
-	set end of journal to "playlists : " & ((count of lignes) - 2) & " au total, " & modifiees & " mises à jour, " & supprimees & " supprimées"
+	set end of journal to "playlists : " & nbListes & " au total, " & modifiees & " mises à jour, " & supprimees & " supprimées"
 	set AppleScript's text item delimiters to linefeed
 	return journal as text
 end run
