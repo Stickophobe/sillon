@@ -696,6 +696,5 @@ function demarrer() {
     D.oeuvres.forEach((o, w) => o[1].forEach((a) => oeuvresArtiste[a].push(w)));
     rendre();
   }).catch((e) => { console.error(e); $("#liste").innerHTML = `<li class="vide">Impossible de charger les données.</li>`; });
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 demarrer();
