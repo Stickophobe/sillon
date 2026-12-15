@@ -7,3 +7,4 @@ __pycache__/
 sauvegardes/
 likes.txt
 etoiles.txt
+cache/musique.lock

@@ -24,16 +24,29 @@ on run argv
 		set actuels to {}
 		if (count of tracks of pl) > 0 then set actuels to persistent ID of every track of pl
 		if (actuels as text) is (pids as text) then return nomPl & " : inchangée"
-		if (count of tracks of pl) > 0 then delete every track of pl
+		-- On construit la nouvelle playlist à côté, puis on remplace l'ancienne d'un coup : vider et
+		-- remplir la même playlist (plusieurs minutes) laissait iCloud capter ou fusionner des états
+		-- partiels (copie partielle, puis doublons mélangés, 12/2026).
+		set nomTemp to nomPl & " (en cours)"
+		repeat with c in (every user playlist whose name is nomTemp)
+			delete c
+		end repeat
+		set nv to make new user playlist with properties {name:nomTemp}
 		set lib to library playlist 1
 		set manquants to 0
 		repeat with pid in pids
 			try
-				duplicate (first track of lib whose persistent ID is (contents of pid)) to pl
+				duplicate (first track of lib whose persistent ID is (contents of pid)) to nv
 			on error
 				set manquants to manquants + 1
 			end try
 		end repeat
+		if manquants > ((count of pids) div 10) then
+			delete nv
+			return nomPl & " : " & manquants & " introuvables, ancienne playlist gardée"
+		end if
+		delete pl
+		set name of nv to nomPl
 	end tell
 	return nomPl & " : " & ((count of pids) - manquants) & " morceaux, " & manquants & " introuvables"
 end run

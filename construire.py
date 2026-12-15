@@ -594,6 +594,15 @@ def main():
         if r.get("favorited"):
             favori[oeuvre_de[r["persistentID"]]] = True
     config = charger("best-of.json", None)
+    if config and "--sans-playlists" not in sys.argv:
+        import fcntl
+        global _verrou
+        _verrou = open(os.path.join(ICI, "cache", "musique.lock"), "w")
+        try:
+            fcntl.flock(_verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("playlists : un autre passage écrit déjà dans Musique, rien n'est touché")
+            config = None
     if config and not any(favori.values()):
         # Garde-fou : bibliothèque lue sans le champ « favorited » (vieux dump, extraction partielle) :
         # on ne touche pas aux playlists plutôt que de les vider.
