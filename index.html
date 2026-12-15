@@ -86,11 +86,16 @@
   <p id="info"></p>
 </header>
 <main><section id="nouveautes"></section><section id="graphique"></section><ol id="liste"></ol></main>
-<div id="fiche" hidden>
+<div id="fiche" hidden data-sans-actualiser>
   <div class="fiche-boite">
+    <div class="poignee" aria-hidden="true"></div>
     <button id="fermer" aria-label="Fermer">×</button>
     <div class="fiche-tete"><div id="fiche-img"></div><div><h2 id="fiche-titre"></h2><p id="fiche-sous"></p></div></div>
     <p id="fiche-note"></p>
+    <div class="segments petit" id="fiche-choix" hidden>
+      <button data-fv="morceaux">Top morceaux</button>
+      <button data-fv="albums">Top albums</button>
+    </div>
     <h3 id="fiche-sous-titre"></h3>
     <ol id="fiche-liste"></ol>
   </div>

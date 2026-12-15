@@ -37,7 +37,12 @@ li.el .v small { display:block; font-weight:400; font-size:11px; color:var(--dou
 .vide { padding:30px 10px; text-align:center; color:var(--doux); }
 #fiche { position:fixed; inset:0; z-index:5; background:rgba(0,0,0,.4); display:flex; align-items:flex-end; }
 #fiche[hidden] { display:none; }
-.fiche-boite { background:var(--fond); width:100%; max-height:88vh; overflow:auto; border-radius:16px 16px 0 0; padding:16px 10px calc(env(safe-area-inset-bottom) + 16px); position:relative; }
+.fiche-boite { background:var(--fond); width:100%; max-height:88vh; overflow:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; border-radius:16px 16px 0 0; padding:16px 10px calc(env(safe-area-inset-bottom) + 16px); position:relative; transition:transform .25s ease; }
+/* Fiche ouverte : la page derrière ne défile plus (une seule barre de défilement). */
+html.fiche-ouverte, html.fiche-ouverte body { overflow:hidden; overscroll-behavior:none; }
+.poignee { width:38px; height:5px; border-radius:3px; background:var(--trait); margin:-8px auto 8px; }
+#fiche-choix { margin:6px 4px 4px; }
+#fiche-choix[hidden] { display:none; }
 .fiche-tete { display:flex; gap:12px; align-items:center; margin:0 34px 8px 4px; }
 .fiche-tete .vignette { width:76px; height:76px; flex-basis:76px; font-size:26px; }
 .fiche-boite h2 { margin:0; font-size:19px; }

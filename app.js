@@ -631,8 +631,46 @@ function rendreGraphique(b, liste, c) {
 }
 
 // ---------------------------------------------------------------- fiches
+let ficheVue = "morceaux";  // fiche d'artiste : top morceaux ou top albums
+function fermerFiche() {
+  $("#fiche").hidden = true;
+  document.documentElement.classList.remove("fiche-ouverte");
+  const boite = $(".fiche-boite");
+  boite.style.transition = "none";
+  boite.style.transform = "";
+}
+// Glisser la fiche vers le bas (depuis son haut) la ferme.
+function gesteFermeture() {
+  const boite = $(".fiche-boite");
+  let y0 = null, dy = 0, t0 = 0;
+  boite.addEventListener("touchstart", (e) => {
+    y0 = boite.scrollTop <= 0 && e.touches.length === 1 ? e.touches[0].clientY : null;
+    dy = 0; t0 = Date.now();
+  }, { passive: true });
+  boite.addEventListener("touchmove", (e) => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0) { boite.style.transform = ""; if (dy < -5) y0 = null; return; }  // vers le haut : défilement normal
+    e.preventDefault();
+    boite.style.transition = "none";
+    boite.style.transform = `translateY(${dy}px)`;
+  }, { passive: false });
+  boite.addEventListener("touchend", () => {
+    if (y0 === null) return;
+    y0 = null;
+    boite.style.transition = "";
+    const vite = dy / Math.max(1, Date.now() - t0) > 0.6;
+    if (dy > 110 || (dy > 40 && vite)) {
+      boite.style.transform = "translateY(100%)";
+      setTimeout(fermerFiche, 220);
+    } else boite.style.transform = "";
+  });
+}
 function ouvrirFiche(g) {
   const c = compter(bornes().debut, null);
+  $(".fiche-boite").scrollTop = 0;
+  $(".fiche-boite").style.transform = "";
+  $("#fiche-choix").hidden = g.type !== "a";
   $("#fiche-img").innerHTML = "";
   $("#fiche-img").appendChild(vignette(g.image, g.titre, g.rond));
   $("#fiche-titre").textContent = g.titre;
@@ -649,6 +687,22 @@ function ouvrirFiche(g) {
       ol.appendChild(ligne("", { type: "d", id: k, oeuvres: d[7], n: c[g.id], t: c[g.id] * o[2], titre: d[0],
         sous: `${GENRES[d[3]]}${d[6] ? " deluxe" : ""}${d[2] ? " · " + d[2] : ""}`, image: d[4] }, 0));
     });
+  } else if (g.type === "a" && ficheVue === "albums") {
+    // Disques dont l'artiste est l'artiste de l'album, classés comme l'onglet Albums.
+    const nom = norm(g.titre);
+    const items = [];
+    D.disques.forEach((d, k) => {
+      if (d[3] === "X" || !d[7].length || norm(d[1]) !== nom) return;
+      let n = 0, t = 0;
+      for (const w of d[7]) { n += c[w]; t += c[w] * D.oeuvres[w][2]; }
+      if (n) items.push({ type: "d", id: k, oeuvres: d[7], n, t, titre: d[0], sous: `${GENRES[d[3]]}${d[2] ? " · " + d[2] : ""}`, image: d[4] });
+    });
+    items.sort((a, b) => cleTri(b) - cleTri(a) || b.n - a.n);
+    const max = items.length ? cleTri(items[0]) : 0;
+    items.forEach((x, k) => ol.appendChild(ligne(k + 1, x, max)));
+    if (!items.length) ol.innerHTML = `<li class="vide">Aucun disque à son nom sur cette période.</li>`;
+    note = `${duree(g.t)} · ${nombre(g.n)} écoutes`;
+    $("#fiche-sous-titre").textContent = "Disques";
   } else {
     const items = g.oeuvres.map((w) => {
       const o = D.oeuvres[w], dq = D.disques[o[4][0]];
@@ -665,6 +719,11 @@ function ouvrirFiche(g) {
   $("#fiche-sous").textContent = sous;
   $("#fiche-note").textContent = note;
   $("#fiche").hidden = false;
+  document.documentElement.classList.add("fiche-ouverte");
+  document.querySelectorAll("#fiche-choix button").forEach((b) => {
+    b.classList.toggle("actif", b.dataset.fv === ficheVue);
+    b.onclick = () => { ficheVue = b.dataset.fv; ouvrirFiche(g); };
+  });
 }
 
 function demarrer() {
@@ -680,8 +739,9 @@ function demarrer() {
   $("#axe").onchange = (e) => { etat.grain = e.target.value; rendre(); };
   let t;
   $("#filtre").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { etat.filtre = e.target.value.trim(); rendre(); }, 150); };
-  $("#fermer").onclick = () => { $("#fiche").hidden = true; };
-  $("#fiche").onclick = (e) => { if (e.target.id === "fiche") $("#fiche").hidden = true; };
+  $("#fermer").onclick = fermerFiche;
+  $("#fiche").onclick = (e) => { if (e.target.id === "fiche") fermerFiche(); };
+  gesteFermeture();
   fetch("data.json?t=" + Date.now()).then((r) => r.json()).then((d) => {
     D = d;
     oeuvresArtiste = D.artistes.map(() => []);

@@ -38,7 +38,7 @@
 
   // Un geste dans une zone déjà défilée (fiche ouverte, liste interne) ne compte pas.
   const enHaut = (el) => {
-    if (window.scrollY > 0) return false;
+    if (window.scrollY > 0 || (el && el.closest && el.closest("[data-sans-actualiser]"))) return false;
     for (; el && el !== document.body; el = el.parentElement) if (el.scrollTop > 0) return false;
     return true;
   };
