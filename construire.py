@@ -237,8 +237,25 @@ def main():
             res.extend(sous if len(sous) > 1 and all(plat(x) in seuls for x in sous) else [p])
         return res
 
+    # Duo déclaré séparé par un invité dans le crédit (« Dimitri Vegas, MOGUAI & Like Mike ») :
+    # quand toutes ses parties sont présentes, elles sont recollées.
+    duos = []
+    for g in manuels.values():
+        parts = [plat(x) for x in re.split(r"\s*(?:&|,|\band\b|\bet\b|\+)\s*", g) if x.strip()]
+        if len(parts) > 1:
+            duos.append((g, parts))
+
+    def recoller(noms):
+        for g, parts in duos:
+            pl = [plat(n) for n in noms]
+            if all(p in pl for p in parts):
+                k = min(pl.index(p) for p in parts)
+                noms = [n for n in noms if plat(n) not in parts]
+                noms.insert(k, g)
+        return noms
+
     def artistes_du_morceau(r):
-        noms = decouper(r["artist"])
+        noms = recoller(decouper(r["artist"]))
         for m in FEAT_TITRE.finditer(r["name"] or ""):
             invites = [m.group(1)] if plat(m.group(1)) in manuels else re.split(r"\s*(?:,|&|\bet\b|\band\b)\s*", m.group(1))
             for p in invites:
