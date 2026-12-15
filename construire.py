@@ -329,19 +329,14 @@ def main():
         if disque["ordre_poch"] is None or ordre < disque["ordre_poch"]:
             disque["ordre_poch"], disque["pid_poch"] = ordre, r["persistentID"]
 
-    # 3 bis. Recueils faits main (genre X, hors classement des disques ; leurs morceaux comptent
-    #    toujours pour les morceaux et les artistes) :
-    #    - « Miscellaneous », « Remixes »… : pistes sans numéro ni nombre total de pistes (un vrai
-    #      album importé sans nombre total garde ses numéros : « NQNT33 », « To the Bone ») ;
-    #    - faux singles et EP : un regroupement maison qu'Apple Music a renommé d'après l'un de ses
-    #      morceaux (« Bolt - Single » d'Overthrill, « Shempi - Single » de Ratatat, « D.O.E.S - EP »
-    #      d'Arrow qui contient les remixes de Breakbot, « Time Is Running Out - Single » de Muse).
+    # 3 bis. Recueils faits main qui ne correspondent à aucun disque réel (genre X, hors classement
+    #    des disques ; leurs morceaux comptent toujours pour les morceaux et les artistes) :
+    #    « Miscellaneous », « Remixes », « Album inconnu ». Ses autres albums importés (CD, fichiers),
+    #    même renommés par Apple Music, restent des disques (décision du 15/12/2026).
+    RECUEILS = {"miscellaneous", "remixes", "remix", "album inconnu", "unknown album"}
     recueils = []
     for x in disques:
-        m = SUFFIXE.search(x["nom"])
-        trop = m and ((m.group(1).lower() == "single" and max(x["lignes"], x["pistes_max"]) >= 7)
-                      or (m.group(1).lower() == "ep" and max(x["lignes"], x["pistes_max"]) >= 12))
-        if x["sans_total"] * 2 > x["lignes"] or trop or x["nom"] == "Album inconnu":
+        if plat(x["nom"]) in RECUEILS:
             x["genre"] = "X"
             recueils.append(f"{x['artiste']} : {x['nom']} ({x['lignes']} morceaux)")
 
@@ -364,6 +359,17 @@ def main():
         while k in absorbe:
             k = absorbe[k]
         return k
+    # Album importé renommé en single ou EP par Apple Music (« Time Is Running Out - Single » de
+    # Muse = son CD d'« Absolution ») : plus de morceaux que le format n'en permet, contenus à 80 %
+    # dans un album du même artiste.
+    for k, x in enumerate(disques):
+        m = SUFFIXE.search(x["nom"])
+        if x["genre"] == "X" or not m or len(x["oeuvres"]) < (5 if m.group(1).lower() == "single" else 7):
+            continue
+        cand = [j for j, y in enumerate(disques) if j != k and y["genre"] == "A" and plat(y["artiste"]) == plat(x["artiste"])
+                and len(y["oeuvres"]) >= len(x["oeuvres"]) and len(y["oeuvres"] & x["oeuvres"]) >= 0.8 * len(x["oeuvres"])]
+        if cand:
+            groupes_d[("r", k)] = [max(cand, key=lambda j: len(disques[j]["oeuvres"] & x["oeuvres"])), k]
     for ks in groupes_d.values():
         ks = sorted({racine(k) for k in ks}, key=lambda k: (-len(disques[k]["oeuvres"]), bool(SUFFIXE.search(disques[k]["nom"])), -disques[k]["lignes"]))
         for k in ks[1:]:
