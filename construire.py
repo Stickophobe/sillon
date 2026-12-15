@@ -659,6 +659,37 @@ def main():
                     print(s.stdout.strip() or s.stderr.strip())
                     if s.returncode == 0:
                         ecrire("cache/likes-etat.json", {"membres": membres, "jour": semaine}, compact=False)
+        # Étoiles : sur chaque œuvre étoilée, l'étoile va sur la version retenue par Sillon (celle du
+        # disque principal, mise dans les playlists) et quitte les autres versions (deluxe, single,
+        # doublon). Ex. : « Medellin » étoilé dans Planet Gold passe sur Planet (15/12/2026).
+        if config.get("deplacer_etoiles") or "--etoiles-a-blanc" in sys.argv:
+            versions = defaultdict(list)
+            for r in rows:
+                versions[oeuvre_de[r["persistentID"]]].append(r["persistentID"])
+            mettre, retirer = [], []
+            for w, o in enumerate(oeuvres):
+                if not favori[w]:
+                    continue
+                ds = [k for k in sorted(o["disques"], key=priorite_pour(w)) if not disques[k]["virtuel"]]
+                if not ds or w not in disques[ds[0]]["pids"]:
+                    continue
+                pid = disques[ds[0]]["pids"][w]
+                if par_pid[pid].get("cloudStatus") == "removed":
+                    continue
+                if not par_pid[pid].get("favorited"):
+                    mettre.append(pid)
+                retirer += [q for q in versions[w] if q != pid and par_pid[q].get("favorited")]
+            rapport["etoiles"] = {"mises": len(mettre), "retirees": len(retirer)}
+            if "--etoiles-a-blanc" in sys.argv:
+                print(f"étoiles (à blanc) : {len(mettre)} à mettre, {len(retirer)} à retirer")
+                with open(os.path.join(ICI, "etoiles.txt"), "w", encoding="utf-8") as f:
+                    f.write(",".join(mettre) + "\n" + ",".join(retirer) + "\n")
+            elif (mettre or retirer) and "--sans-playlists" not in sys.argv:
+                with open(os.path.join(ICI, "etoiles.txt"), "w", encoding="utf-8") as f:
+                    f.write(",".join(mettre) + "\n" + ",".join(retirer) + "\n")
+                s = subprocess.run(["osascript", os.path.join(ICI, "etoiles.applescript"),
+                                    os.path.join(ICI, "etoiles.txt")], capture_output=True, text=True, timeout=1800)
+                print(s.stdout.strip() or s.stderr.strip())
         with open(os.path.join(ICI, "playlists.txt"), "w", encoding="utf-8") as f:
             f.write(config["dossier"] + "\n")
             for p in listes:
