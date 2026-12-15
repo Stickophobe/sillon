@@ -1,9 +1,17 @@
-// Commun à Sillon et Fonte (copie identique dans les deux dépôts).
+// Commun à Sillon et Fonte (copie identique dans les deux dépôts). Bloque aussi le zoom.
 // 1. Mise à jour du code : le service worker est vérifié sans cache HTTP à chaque ouverture et à
 //    chaque retour au premier plan ; quand une nouvelle version prend la main, la page se recharge.
 // 2. Tirer pour actualiser : Safari le fait dans un onglet, mais pas une appli ajoutée à l'écran
 //    d'accueil. Ici, un geste vers le bas en haut de page recharge l'appli.
 (() => {
+  // Pas de zoom (pincement ni double tape) : Safari ignore « user-scalable=no » seul.
+  for (const g of ["gesturestart", "gesturechange"]) addEventListener(g, (e) => e.preventDefault(), { passive: false });
+  addEventListener("touchmove", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  document.documentElement.style.touchAction = "manipulation";
+  const zoomCss = document.createElement("style");
+  zoomCss.textContent = "input, select, textarea { font-size: max(16px, 1em); }";  // pas de zoom à la saisie
+  document.head.appendChild(zoomCss);
+
   if ("serviceWorker" in navigator && location.protocol === "https:") {
     const avaitControleur = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {

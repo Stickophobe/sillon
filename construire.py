@@ -44,6 +44,7 @@ SEPARATEURS = re.compile(r"\s*(?:,(?!\s*(?:Jr|Sr)\b\.?)|&|\bx\b|\bvs\.?|\bversus
 BEST_OF = re.compile(r"\b(?:best of|greatest|hits|essential|anthology|the very best|collection|singles)\b", re.I)
 PAS_ORIGINAL = re.compile(r"essential|best of|greatest|hits|soundtrack|anthology|collection|motion picture|\blive\b", re.I)
 FAIBLES = re.compile(r"\s+(?:and|et|\+)\s+", re.I)
+RECUEILS = {"miscellaneous", "remixes", "remix", "album inconnu", "unknown album"}
 FEAT_TITRE = re.compile(r"[\(\[](?:feat\.?|ft\.?|featuring|with|avec)\s+([^\)\]]+)[\)\]]", re.I)
 
 
@@ -306,8 +307,17 @@ def main():
 
     # 3. Disques de la bibliothèque.
     disques, i_disque = [], {}
+    egares = defaultdict(int)
     for r in rows:
         cle = (r["album"] or "Album inconnu", artiste_album(r))
+        # Morceau égaré : un recueil fait main a pris le nom du seul de ses morceaux reconnu par
+        # Apple Music (« Bolt - Single » d'Overthrill, « D.O.E.S - EP » d'Arrow et ses remixes de
+        # Breakbot). Les autres, sans équivalent au catalogue (« unknown ») ni numéro de piste,
+        # retournent dans le recueil « Miscellaneous » de l'artiste.
+        if (r["cloudStatus"] == "unknown" and not r["trackNumber"] and not r["trackCount"]
+                and plat(cle[0]) not in RECUEILS):
+            egares[cle] += 1
+            cle = ("Miscellaneous", cle[1])
         if cle not in i_disque:
             nom = cle[0]
             m = SUFFIXE.search(nom)
@@ -350,7 +360,6 @@ def main():
     #    des disques ; leurs morceaux comptent toujours pour les morceaux et les artistes) :
     #    « Miscellaneous », « Remixes », « Album inconnu ». Ses autres albums importés (CD, fichiers),
     #    même renommés par Apple Music, restent des disques (décision du 15/12/2026).
-    RECUEILS = {"miscellaneous", "remixes", "remix", "album inconnu", "unknown album"}
     recueils = []
     for x in disques:
         if plat(x["nom"]) in RECUEILS:
@@ -573,6 +582,7 @@ def main():
     rapport["deluxe_par_contenu"] = deluxe_par_contenu
     rapport["best_of"] = best_of
     rapport["recueils_faits_main"] = recueils
+    rapport["morceaux_egares"] = [f"{a} : {n} morceau(x) de « {d} » renvoyés dans Miscellaneous" for (d, a), n in sorted(egares.items())]
     rapport["doublons_fusionnes"] = doublons
     rapport["deluxe_sans_origine"] = deluxe_sans_origine
     rapport["groupes_non_decoupes"] = [f"{n} ({c} morceaux)" for n, c in sorted(groupes_gardes.items(), key=lambda x: -x[1])]
