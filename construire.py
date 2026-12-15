@@ -40,7 +40,7 @@ SUFFIXE = re.compile(r"\s+-\s+(Single|EP)$", re.I)
 MOTS_DELUXE = r"deluxe|expanded|bonus|special edition|édition|edition|anniversary|collector|réédition|reloaded|extended|complete|remaster"
 DELUXE_PAR = re.compile(r"\s*[\(\[][^\)\]]*(?:" + MOTS_DELUXE + r")[^\)\]]*[\)\]]", re.I)
 DELUXE_FIN = re.compile(r"\s+(?:deluxe|reloaded|(?:é|e)dition \w+)$", re.I)
-SEPARATEURS = re.compile(r"\s*(?:,|&|\bx\b|\bvs\.?|\bversus\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s+|\s+/\s+", re.I)
+SEPARATEURS = re.compile(r"\s*(?:,(?!\s*(?:Jr|Sr)\b\.?)|&|\bx\b|\bvs\.?|\bversus\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b)\s+|\s+/\s+", re.I)
 BEST_OF = re.compile(r"\b(?:best of|greatest|hits|essential|anthology|the very best|collection|singles)\b", re.I)
 PAS_ORIGINAL = re.compile(r"essential|best of|greatest|hits|soundtrack|anthology|collection|motion picture|\blive\b", re.I)
 FAIBLES = re.compile(r"\s+(?:and|et|\+)\s+", re.I)
@@ -196,6 +196,17 @@ def main():
         parts = [p for p in SEPARATEURS.split(n) if p.strip()]
         if len(parts) > 1 and not any(plat(p) in seuls for p in parts):
             groupes.add(n)
+    # Groupes déclarés à la main (groupes.json) : protégés même quand une partie existe seule ou que
+    # le nom apparaît tel quel (« Justice & King Gizzard & The Lizard Wizard »).
+    manuels = {plat(n): n for n in charger("groupes.json", {}).get("groupes", [])}
+    for r in rows:
+        for n in (r["artist"], r["albumArtist"]):
+            for g in manuels.values():
+                if n and plat(g) in plat(n):
+                    # graphie réelle dans la bibliothèque (casse, espaces)
+                    m = re.search(re.escape(g), n, re.I)
+                    if m:
+                        groupes.add(m.group(0))
     groupes = sorted(groupes, key=len, reverse=True)
 
     def decouper(nom):
@@ -208,6 +219,8 @@ def main():
                 nom = nom.replace(g, jeton)
         parts = [proteges.get(p.strip(), p.strip()) for p in SEPARATEURS.split(nom) if p.strip()]
         nom = proteges.get(nom, nom)
+        if plat(nom) in manuels:
+            return [nom]
         if not (len(parts) > 1 and any(plat(p) in seuls or p in groupes for p in parts)):
             if len(parts) > 1:
                 groupes_gardes[nom] += 1
@@ -216,6 +229,10 @@ def main():
         # existe seul (« Oscar and the Wolf », « Cactus et Mammuth » restent entiers).
         res = []
         for p in parts:
+            p = proteges.get(p, p)
+            if plat(p) in manuels:
+                res.append(p)
+                continue
             sous = [x.strip() for x in FAIBLES.split(p) if x.strip()]
             res.extend(sous if len(sous) > 1 and all(plat(x) in seuls for x in sous) else [p])
         return res
@@ -223,7 +240,8 @@ def main():
     def artistes_du_morceau(r):
         noms = decouper(r["artist"])
         for m in FEAT_TITRE.finditer(r["name"] or ""):
-            for p in re.split(r"\s*(?:,|&|\bet\b|\band\b)\s*", m.group(1)):
+            invites = [m.group(1)] if plat(m.group(1)) in manuels else re.split(r"\s*(?:,|&|\bet\b|\band\b)\s*", m.group(1))
+            for p in invites:
                 if p.strip():
                     noms.append(p.strip())
         vus, res = set(), []
@@ -287,16 +305,78 @@ def main():
             i_disque[cle] = len(disques)
             disques.append({"nom": nom, "artiste": cle[1], "annee": r["year"] or 0, "genre": genre,
                             "oeuvres": set(), "brut": defaultdict(int), "pid": None, "virtuel": False, "pochette": "", "deluxe": None,
-                            "pids": {}})
+                            "pids": {}, "lignes": 0, "sans_total": 0, "pistes_max": 0, "annee_max": 0, "pid_poch": None, "ordre_poch": None})
         disque = disques[i_disque[cle]]
         w = oeuvre_de[r["persistentID"]]
         ancien = disque["pids"].get(w)
-        if ancien is None or r["playedCount"] > par_pid[ancien]["playedCount"]:
+        # Version mise en playlist : jamais une version « removed » (supprimée d'iCloud) s'il en existe
+        # une autre, car une playlist qui en contient une ne se synchronise plus (38 Skrillex, 12/2026).
+        def _poids(x):
+            return (x.get("cloudStatus") != "removed", x["playedCount"])
+        if ancien is None or _poids(r) > _poids(par_pid[ancien]):
             disque["pids"][w] = r["persistentID"]
         disque["oeuvres"].add(oeuvre_de[r["persistentID"]])
         disque["brut"][oeuvre_de[r["persistentID"]]] += r["playedCount"]
         if disque["pid"] is None or r["playedCount"] > par_pid[disque["pid"]]["playedCount"]:
             disque["pid"] = r["persistentID"]
+        disque["lignes"] += 1
+        disque["annee_max"] = max(disque["annee_max"], r["year"] or 0)  # compilation : année du plus récent
+        disque["sans_total"] += not r["trackCount"] and not r["trackNumber"]
+        disque["pistes_max"] = max(disque["pistes_max"], r["trackCount"] or 0)
+        # Pochette : celle de la première piste (le morceau le plus écouté peut porter la pochette
+        # de son single, cas de « Waters of Nazareth » sur « † » de Justice).
+        ordre = (r["discNumber"] or 1, r["trackNumber"] or 999, -r["playedCount"])
+        if disque["ordre_poch"] is None or ordre < disque["ordre_poch"]:
+            disque["ordre_poch"], disque["pid_poch"] = ordre, r["persistentID"]
+
+    # 3 bis. Recueils faits main (genre X, hors classement des disques ; leurs morceaux comptent
+    #    toujours pour les morceaux et les artistes) :
+    #    - « Miscellaneous », « Remixes »… : pistes sans numéro ni nombre total de pistes (un vrai
+    #      album importé sans nombre total garde ses numéros : « NQNT33 », « To the Bone ») ;
+    #    - faux singles et EP : un regroupement maison qu'Apple Music a renommé d'après l'un de ses
+    #      morceaux (« Bolt - Single » d'Overthrill, « Shempi - Single » de Ratatat, « D.O.E.S - EP »
+    #      d'Arrow qui contient les remixes de Breakbot, « Time Is Running Out - Single » de Muse).
+    recueils = []
+    for x in disques:
+        m = SUFFIXE.search(x["nom"])
+        trop = m and ((m.group(1).lower() == "single" and max(x["lignes"], x["pistes_max"]) >= 7)
+                      or (m.group(1).lower() == "ep" and max(x["lignes"], x["pistes_max"]) >= 12))
+        if x["sans_total"] * 2 > x["lignes"] or trop or x["nom"] == "Album inconnu":
+            x["genre"] = "X"
+            recueils.append(f"{x['artiste']} : {x['nom']} ({x['lignes']} morceaux)")
+
+    # 3 ter. Doublons (« Haunted House » et « Haunted House - EP » de Knife Party, deux éditions
+    #    d'une même compilation de remixes) : même artiste et même nom une fois retirés le suffixe,
+    #    la ponctuation et « the », ou exactement les mêmes œuvres (3 au moins). Fusionnés dans le
+    #    disque le plus complet ; l'autre est vidé (ignoré par l'appli).
+    def nom_court(n):
+        return re.sub(r"\bthe\b", " ", plat(SUFFIXE.sub("", n))).split()
+    doublons = []
+    groupes_d = defaultdict(list)
+    for k, x in enumerate(disques):
+        if x["genre"] != "X":
+            groupes_d[("n", plat(x["artiste"]), " ".join(nom_court(x["nom"])))].append(k)
+    for k, x in enumerate(disques):
+        if x["genre"] != "X" and len(x["oeuvres"]) >= 3:
+            groupes_d[("c", plat(x["artiste"]), tuple(sorted(x["oeuvres"])))].append(k)
+    absorbe = {}
+    def racine(k):
+        while k in absorbe:
+            k = absorbe[k]
+        return k
+    for ks in groupes_d.values():
+        ks = sorted({racine(k) for k in ks}, key=lambda k: (-len(disques[k]["oeuvres"]), bool(SUFFIXE.search(disques[k]["nom"])), -disques[k]["lignes"]))
+        for k in ks[1:]:
+            garde, x = disques[ks[0]], disques[k]
+            garde["oeuvres"] |= x["oeuvres"]
+            for w, n in x["brut"].items():
+                garde["brut"][w] += n
+            for w, pid in x["pids"].items():
+                if w not in garde["pids"] or par_pid[pid]["playedCount"] > par_pid[garde["pids"][w]]["playedCount"]:
+                    garde["pids"][w] = pid
+            x["oeuvres"], x["genre"] = set(), "X"
+            absorbe[k] = ks[0]
+            doublons.append(f"{x['artiste']} : « {x['nom']} » fusionné dans « {garde['nom']} »")
 
     # 4. Éditions deluxe et remasters : ne garder que les œuvres propres, quand l'album d'origine
     #    est dans la bibliothèque. Si je n'ai que la deluxe, c'est mon album : elle compte en entier
@@ -337,12 +417,35 @@ def main():
     # morceaux qui ne figurent sur aucun album ni EP « normal » de la bibliothèque. Les singles ne
     # comptent pas : les inédits d'un best of sortent souvent aussi en single.
     best_of = []
+    # Best of sans mot-clé dans le titre (« Curtain Call 2 » d'Eminem) : un album dont la moitié au
+    # moins des œuvres se trouve déjà sur deux autres albums ou EP « normaux » du même artiste, ou
+    # plus (un album normal ne partage ses morceaux qu'avec ses singles ou sa deluxe).
+    present_sur = defaultdict(set)
+    for k, x in enumerate(disques):
+        if x["genre"] in "AE" and not BEST_OF.search(x["nom"]) and not PAS_ORIGINAL.search(x["nom"]) and not x["deluxe"]:
+            for w in originales[k]:
+                present_sur[w].add(k)
+    best_contenu = set()
+    for k, x in enumerate(disques):
+        if x["genre"] != "A" or BEST_OF.search(x["nom"]) or x["deluxe"] or len(originales[k]) < 6:
+            continue
+        sources = defaultdict(int)
+        for w in originales[k]:
+            for j in present_sur[w]:
+                # La source doit être plus ancienne : un best of reprend des albums déjà parus
+                # (sinon « Thriller » passerait pour une compilation de « HIStory »).
+                if j != k and plat(disques[j]["artiste"]) == plat(x["artiste"]) and 0 < disques[j]["annee"] < x["annee_max"]:
+                    sources[j] += 1
+        vraies = [j for j, n in sources.items() if n >= 2]
+        couvert = sum(1 for w in originales[k] if any(j in vraies for j in present_sur[w]))
+        if len(vraies) >= 2 and couvert * 2 >= len(originales[k]):
+            best_contenu.add(k)
     normaux = set()
     for k, x in enumerate(disques):
-        if x["genre"] in "AE" and not BEST_OF.search(x["nom"]):
+        if x["genre"] in "AE" and not BEST_OF.search(x["nom"]) and k not in best_contenu:
             normaux |= originales[k]
     for k, x in enumerate(disques):
-        if x["genre"] == "A" and BEST_OF.search(x["nom"]):
+        if x["genre"] == "A" and (BEST_OF.search(x["nom"]) or k in best_contenu):
             avant = len(x["oeuvres"])
             x["oeuvres"] -= normaux
             if len(x["oeuvres"]) < avant:
@@ -355,11 +458,16 @@ def main():
 
     # 5. Pochettes (une par disque de la bibliothèque, extraite de l'app Musique).
     demandes = {}
+    suivi_poch = charger("cache/pochettes.json", {})  # fichier -> morceau dont vient la pochette
     for disque in disques:
         if not disque["virtuel"] and disque["pid"]:
             fic = hashlib.sha1(f"{disque['nom']}|{disque['artiste']}".encode()).hexdigest()[:14] + ".jpg"
             disque["pochette"] = "pochettes/" + fic
-            demandes[fic] = disque["pid"]
+            demandes[fic] = disque["pid_poch"] or disque["pid"]
+            # Pochette déjà extraite d'un autre morceau (ancienne règle : le plus écouté) : à refaire.
+            if suivi_poch.get(fic, disque["pid"]) != demandes[fic] and os.path.exists(os.path.join(ICI, "pochettes", fic)):
+                os.remove(os.path.join(ICI, "pochettes", fic))
+    ecrire("cache/pochettes.json", demandes, compact=False)
     if "--sans-pochettes" not in sys.argv:
         extraire_pochettes(demandes)
     for disque in disques:
@@ -368,7 +476,7 @@ def main():
             disque["pochette"] = ""
 
     # 6. Disque principal de chaque œuvre (pour l'affichage) : album d'origine d'abord.
-    rang = {"A": 0, "E": 1, "S": 2}
+    rang = {"A": 0, "E": 1, "S": 2, "X": 3}
 
     def priorite_pour(w):
         def p(k):
@@ -441,6 +549,8 @@ def main():
     rapport["origines_virtuelles"] = origines_virtuelles
     rapport["deluxe_par_contenu"] = deluxe_par_contenu
     rapport["best_of"] = best_of
+    rapport["recueils_faits_main"] = recueils
+    rapport["doublons_fusionnes"] = doublons
     rapport["deluxe_sans_origine"] = deluxe_sans_origine
     rapport["groupes_non_decoupes"] = [f"{n} ({c} morceaux)" for n, c in sorted(groupes_gardes.items(), key=lambda x: -x[1])]
     ecrire("rapport.json", rapport, compact=False)
@@ -481,7 +591,9 @@ def main():
                     continue
                 ds = [k for k in sorted(o["disques"], key=priorite_pour(w)) if not disques[k]["virtuel"]]
                 if ds and w in disques[ds[0]]["pids"]:
-                    choix.append((o["total"] * o["duree"], o["total"], disques[ds[0]]["pids"][w]))
+                    pid = disques[ds[0]]["pids"][w]
+                    if par_pid[pid].get("cloudStatus") != "removed":
+                        choix.append((o["total"] * o["duree"], o["total"], pid))
             if not choix:
                 continue
             choix.sort(key=lambda x: (-x[0], -x[1]))
@@ -495,12 +607,17 @@ def main():
                     continue
                 ds = [k for k in sorted(o["disques"], key=priorite_pour(w)) if not disques[k]["virtuel"]]
                 if ds and w in disques[ds[0]]["pids"]:
-                    tous.append((o["total"] * o["duree"], o["total"], disques[ds[0]]["pids"][w]))
+                    pid = disques[ds[0]]["pids"][w]
+                    if par_pid[pid].get("cloudStatus") != "removed":
+                        tous.append((o["total"] * o["duree"], o["total"], pid))
             tous.sort(key=lambda x: (-x[0], -x[1]))
             pids_tous = [c[2] for c in tous]
             suivi = charger("cache/likes-etat.json", {})
             membres = hashlib.sha1(",".join(sorted(pids_tous)).encode()).hexdigest()
-            if suivi.get("membres") != membres or suivi.get("jour") != datetime.date.today().isoformat() or "--forcer-likes" in sys.argv:
+            # Réordonnée au plus une fois par semaine : réécrire 7 000 morceaux laisse iCloud capter
+            # un état partiel qui devient une copie (❤️ en double, 12/2026).
+            semaine = "%d-S%02d" % datetime.date.today().isocalendar()[:2]
+            if suivi.get("membres") != membres or suivi.get("jour") != semaine or "--forcer-likes" in sys.argv:
                 with open(os.path.join(ICI, "likes.txt"), "w", encoding="utf-8") as f:
                     f.write(config["tous_les_likes"] + "\n" + ",".join(pids_tous) + "\n")
                 if "--sans-playlists" not in sys.argv and pids_tous:
@@ -508,7 +625,7 @@ def main():
                                         os.path.join(ICI, "likes.txt")], capture_output=True, text=True, timeout=3600)
                     print(s.stdout.strip() or s.stderr.strip())
                     if s.returncode == 0:
-                        ecrire("cache/likes-etat.json", {"membres": membres, "jour": datetime.date.today().isoformat()}, compact=False)
+                        ecrire("cache/likes-etat.json", {"membres": membres, "jour": semaine}, compact=False)
         with open(os.path.join(ICI, "playlists.txt"), "w", encoding="utf-8") as f:
             f.write(config["dossier"] + "\n")
             for p in listes:
