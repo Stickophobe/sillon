@@ -45,7 +45,7 @@ function duree(s) {
   return `${m} min`;
 }
 const BEST = "ses albums d'origine";  // marqueur des best of dans data.json
-const GENRES = { A: "Album", E: "EP", S: "Single" };
+const GENRES = { A: "Album", E: "EP", S: "Single", X: "Recueil perso" };
 
 // ---------------------------------------------------------------- périodes
 function bornes() {
@@ -82,7 +82,8 @@ function groupes(c) {
     });
   } else if (etat.vue === "albums") {
     D.disques.forEach((d, k) => {
-      if ((etat.genre !== "tous" && d[3] !== etat.genre) || !d[7].length) return;
+      // X : recueil fait main (« Miscellaneous », « Remixes »…), pas un vrai disque : hors classement.
+      if (d[3] === "X" || (etat.genre !== "tous" && d[3] !== etat.genre) || !d[7].length) return;
       const { n, t } = somme(d[7]);
       if (!n) return;
       let sous = `${d[1]}${d[2] ? " · " + d[2] : ""}`;
@@ -103,12 +104,14 @@ function groupes(c) {
 }
 const cleTri = (g) => (etat.mesure === "ecoutes" ? g.n : g.t);
 function trier(c) {
-  let liste = groupes(c);
+  // Le rang est celui du classement complet : un filtre masque des lignes sans renuméroter.
+  let liste = groupes(c).sort((a, b) => cleTri(b) - cleTri(a) || b.n - a.n);
+  liste.forEach((g, k) => { g.rang = k + 1; });
   if (etat.filtre) {
     const mots = norm(etat.filtre).split(/\s+/);
     liste = liste.filter((g) => { const t = norm(g.titre + " " + g.sous); return mots.every((m) => t.includes(m)); });
   }
-  return liste.sort((a, b) => cleTri(b) - cleTri(a) || b.n - a.n);
+  return liste;
 }
 
 // Affichage : total ou moyenne par morceau. La moyenne ne change jamais le classement.
@@ -184,11 +187,11 @@ function rendre() {
   let avant;
   if (comparable(b)) {
     avant = new Map();
-    trier(compter(b.avant[0], b.avant[1])).forEach((g, k) => avant.set(g.type + g.id, k + 1));
+    trier(compter(b.avant[0], b.avant[1])).forEach((g) => avant.set(g.type + g.id, g.rang));
   }
   const max = liste.length ? cleTri(liste[0]) : 0;
   const frag = document.createDocumentFragment();
-  liste.forEach((g, k) => frag.appendChild(ligne(k + 1, g, max, avant ? (avant.get(g.type + g.id) ?? null) : undefined)));
+  liste.forEach((g) => frag.appendChild(ligne(g.rang, g, max, avant ? (avant.get(g.type + g.id) ?? null) : undefined)));
   ol.appendChild(frag);
   if (!liste.length) ol.innerHTML = `<li class="vide">${b.debut ? "Aucune écoute constatée sur cette période pour l'instant." : "Aucun résultat."}</li>`;
 }
@@ -272,7 +275,7 @@ function classement(cont, liste) {
   liste.forEach((g, k) => {
     const el = document.createElement("div");
     el.className = "hbarre";
-    el.innerHTML = `<span class="n">${k + 1}</span><span class="nom"></span><span class="val">${principal(g)}</span>
+    el.innerHTML = `<span class="n">${g.rang ?? k + 1}</span><span class="nom"></span><span class="val">${principal(g)}</span>
       <span class="piste"><span style="width:${max ? Math.max(0.8, (cleTri(g) / max) * 100) : 0}%;background:${TEINTES[0]}"></span></span>`;
     el.querySelector(".nom").textContent = g.titre;
     el.onclick = () => ouvrirFiche(g);
