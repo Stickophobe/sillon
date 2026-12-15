@@ -1,7 +1,7 @@
 "use strict";
 // Sillon : statistiques d'écoute. Données produites sur le Mac par construire.py (data.json).
 // artistes : [nom, photo]
-// disques  : [nom, artiste, année, genre (A, E, S), pochette, virtuel, prolonge (album d'origine), œuvres[]]
+// disques  : [nom, artiste, année, genre (A, E, S, X), pochette, virtuel, prolonge (album d'origine), œuvres[], artistes[]]
 // oeuvres  : [titre, artistes[], durée (s), écoutes totales, disques[] (principal d'abord), dernière écoute]
 
 const PREF = "sillon-reglages";
@@ -688,11 +688,12 @@ function ouvrirFiche(g) {
         sous: `${GENRES[d[3]]}${d[6] ? " deluxe" : ""}${d[2] ? " · " + d[2] : ""}`, image: d[4] }, 0));
     });
   } else if (g.type === "a" && ficheVue === "albums") {
-    // Disques dont l'artiste est l'artiste de l'album, classés comme l'onglet Albums.
+    // Disques où l'artiste est artiste de l'album, seul ou en collaboration (« Justice & Tame
+    // Impala »), classés comme l'onglet Albums.
     const nom = norm(g.titre);
     const items = [];
     D.disques.forEach((d, k) => {
-      if (d[3] === "X" || !d[7].length || norm(d[1]) !== nom) return;
+      if (d[3] === "X" || !d[7].length || !(d[8] ? d[8].includes(g.id) : norm(d[1]) === nom)) return;
       let n = 0, t = 0;
       for (const w of d[7]) { n += c[w]; t += c[w] * D.oeuvres[w][2]; }
       if (n) items.push({ type: "d", id: k, oeuvres: d[7], n, t, titre: d[0], sous: `${GENRES[d[3]]}${d[2] ? " · " + d[2] : ""}`, image: d[4] });

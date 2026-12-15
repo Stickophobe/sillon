@@ -559,8 +559,17 @@ def main():
         artistes.append([n, photo or ""])
     ecrire("cache/artistes.json", cache_photos, compact=False)
 
+    # 8e champ : artistes du disque, découpés comme ceux des morceaux (« Justice & Tame Impala »
+    # apparaît dans les albums de chacun sur sa fiche).
+    def artistes_disque(x):
+        res = []
+        for n in recoller(decouper(x["artiste"])):
+            a = i_art.get(plat(n) or n)
+            if a is not None and a not in res:
+                res.append(a)
+        return res
     sortie_disques = [[x["nom"], x["artiste"], x["annee"], x["genre"], x["pochette"], 1 if x["virtuel"] else 0,
-                       x["deluxe"] or "", sorted(x["oeuvres"])] for x in disques]
+                       x["deluxe"] or "", sorted(x["oeuvres"]), artistes_disque(x)] for x in disques]
     sortie_oeuvres = []
     for w, o in enumerate(oeuvres):
         ds = sorted(o["disques"], key=priorite_pour(w))

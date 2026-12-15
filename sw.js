@@ -1,5 +1,5 @@
 // Cache hors ligne. Changer VERSION à chaque mise à jour du code pour que l'iPhone la récupère.
-const VERSION = "sillon-12";
+const VERSION = "sillon-13";
 // Changer IMAGES quand des pochettes sont refaites sous le même nom (15/12/2026 : première piste).
 const IMAGES = "sillon-images-2";
 const FICHIERS = ["./", "index.html", "style.css", "app.js", "actualiser.js", "data.json", "manifest.webmanifest", "icone-180.png", "icone-192.png", "icone-512.png"];
