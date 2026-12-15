@@ -665,14 +665,6 @@ function ouvrirFiche(g) {
   $("#fiche-sous").textContent = sous;
   $("#fiche-note").textContent = note;
   $("#fiche").hidden = false;
-  // Courbe de l'élément : par semaine si des écoutes sont datées, sinon, pour un artiste, son
-  // temps d'écoute selon l'année de sortie des morceaux (le profil de sa carrière chez moi).
-  const s = [{ nom: g.titre, ws: new Set(g.oeuvres), couleur: TEINTES[0] }];
-  const date = D.debut < auj();
-  const axe = date ? "semaine" : g.type === "a" ? "sortie" : null;
-  $("#fiche-trace-titre").hidden = $("#fiche-trace").hidden = !axe;
-  $("#fiche-trace-titre").textContent = date ? "Écoute par semaine" : "Écoute par année de sortie";
-  if (axe) barres($("#fiche-trace"), date ? agreger(D.debut, s, "semaine") : agregerAnnees(s, "sortie", c), s, axe, false);
 }
 
 function demarrer() {
