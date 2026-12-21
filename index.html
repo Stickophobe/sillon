@@ -82,7 +82,10 @@
       <button data-t="total">Tout</button>
     </div>
   </div>
-  <input id="filtre" type="search" placeholder="Rechercher un titre, un album, un artiste" autocomplete="off">
+  <div class="ligne" id="recherche">
+    <button id="etoile" aria-label="Morceaux étoilés seulement" title="Morceaux étoilés seulement" aria-pressed="false">★</button>
+    <input id="filtre" type="search" placeholder="Rechercher un titre, un album, un artiste" autocomplete="off">
+  </div>
   <p id="info"></p>
 </header>
 <main><section id="nouveautes"></section><section id="graphique"></section><ol id="liste"></ol></main>

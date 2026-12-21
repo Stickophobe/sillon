@@ -570,10 +570,16 @@ def main():
         return res
     sortie_disques = [[x["nom"], x["artiste"], x["annee"], x["genre"], x["pochette"], 1 if x["virtuel"] else 0,
                        x["deluxe"] or "", sorted(x["oeuvres"]), artistes_disque(x)] for x in disques]
+    # Œuvre étoilée si l'une de ses versions l'est (filtre ★ de l'appli et playlists best of).
+    favori = defaultdict(bool)
+    for r in rows:
+        if r.get("favorited"):
+            favori[oeuvre_de[r["persistentID"]]] = True
     sortie_oeuvres = []
     for w, o in enumerate(oeuvres):
         ds = sorted(o["disques"], key=priorite_pour(w))
-        sortie_oeuvres.append([o["titre"], o["ia"], o["duree"], o["total"], ds, o["date"][:10], o["ajout"][:7]])
+        sortie_oeuvres.append([o["titre"], o["ia"], o["duree"], o["total"], ds, o["date"][:10], o["ajout"][:7],
+                               1 if favori[w] else 0])
 
     jours_sortie = {}
     for date, ecoutes in jours.items():
@@ -598,10 +604,6 @@ def main():
     ecrire("rapport.json", rapport, compact=False)
     # 9. Playlists best of (best-of.json) : une par artiste, un morceau par œuvre likée
     # (version du disque principal), triées par temps d'écoute total, toutes versions confondues.
-    favori = defaultdict(bool)
-    for r in rows:
-        if r.get("favorited"):
-            favori[oeuvre_de[r["persistentID"]]] = True
     config = charger("best-of.json", None)
     if config and "--sans-playlists" not in sys.argv:
         import fcntl
@@ -649,34 +651,6 @@ def main():
                 continue
             choix.sort(key=lambda x: (-x[0], -x[1]))
             listes.append({"nom": f"{rangs[a]} {noms_art[a]}", "cle": noms_art[a], "pids": [c[2] for c in choix]})
-        # Playlist de tous les likés (une par œuvre), triée par temps d'écoute : réécrite au plus une
-        # fois par jour, sauf si la liste des morceaux change (nouveau like, like retiré).
-        if config.get("tous_les_likes"):
-            tous = []
-            for w, o in enumerate(oeuvres):
-                if not favori[w]:
-                    continue
-                ds = [k for k in sorted(o["disques"], key=priorite_pour(w)) if not disques[k]["virtuel"]]
-                if ds and w in disques[ds[0]]["pids"]:
-                    pid = disques[ds[0]]["pids"][w]
-                    if par_pid[pid].get("cloudStatus") != "removed":
-                        tous.append((o["total"] * o["duree"], o["total"], pid))
-            tous.sort(key=lambda x: (-x[0], -x[1]))
-            pids_tous = [c[2] for c in tous]
-            suivi = charger("cache/likes-etat.json", {})
-            membres = hashlib.sha1(",".join(sorted(pids_tous)).encode()).hexdigest()
-            # Réordonnée au plus une fois par semaine : réécrire 7 000 morceaux laisse iCloud capter
-            # un état partiel qui devient une copie (❤️ en double, 12/2026).
-            semaine = "%d-S%02d" % datetime.date.today().isocalendar()[:2]
-            if suivi.get("membres") != membres or suivi.get("jour") != semaine or "--forcer-likes" in sys.argv:
-                with open(os.path.join(ICI, "likes.txt"), "w", encoding="utf-8") as f:
-                    f.write(config["tous_les_likes"] + "\n" + ",".join(pids_tous) + "\n")
-                if "--sans-playlists" not in sys.argv and pids_tous:
-                    s = subprocess.run(["osascript", os.path.join(ICI, "playlist-likes.applescript"),
-                                        os.path.join(ICI, "likes.txt")], capture_output=True, text=True, timeout=3600)
-                    print(s.stdout.strip() or s.stderr.strip())
-                    if s.returncode == 0:
-                        ecrire("cache/likes-etat.json", {"membres": membres, "jour": semaine}, compact=False)
         # Étoiles : sur chaque œuvre étoilée, l'étoile va sur la version retenue par Sillon (celle du
         # disque principal, mise dans les playlists) et quitte les autres versions (deluxe, single,
         # doublon). Ex. : « Medellin » étoilé dans Planet Gold passe sur Planet (15/12/2026).

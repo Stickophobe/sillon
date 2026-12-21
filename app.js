@@ -2,14 +2,15 @@
 // Sillon : statistiques d'écoute. Données produites sur le Mac par construire.py (data.json).
 // artistes : [nom, photo]
 // disques  : [nom, artiste, année, genre (A, E, S, X), pochette, virtuel, prolonge (album d'origine), œuvres[], artistes[]]
-// oeuvres  : [titre, artistes[], durée (s), écoutes totales, disques[] (principal d'abord), dernière écoute]
+// oeuvres  : [titre, artistes[], durée (s), écoutes totales, disques[] (principal d'abord), dernière écoute, mois d'ajout, étoilé (0 ou 1)]
 
 const PREF = "sillon-reglages";
 const etat = Object.assign({ vue: "morceaux", periode: "tout", mesure: "duree", aff: "total", unite: "h", top: "100",
-  genre: "A", mode: "liste", grain: "classement", graphe: "empile", filtre: "" }, JSON.parse(localStorage.getItem(PREF) || "{}"));
+  genre: "A", mode: "liste", grain: "classement", graphe: "empile", etoile: false, filtre: "" }, JSON.parse(localStorage.getItem(PREF) || "{}"));
 if (etat.mesure === "moyenne") etat.mesure = "duree";
 etat.filtre = "";
 let D = null, oeuvresArtiste = null;
+let TOUT = null, ETOILES = null;  // toutes les données, et les mêmes réduites aux morceaux étoilés
 const $ = (s) => document.querySelector(s);
 const CLES = { v: "vue", p: "periode", m: "mesure", g: "genre", u: "unite", a: "aff", o: "mode", t: "graphe" };
 const BOUTONS = "[data-v],[data-p],[data-m],[data-g],[data-u],[data-a],[data-o],[data-t]";
@@ -46,6 +47,29 @@ function duree(s) {
 }
 const BEST = "ses albums d'origine";  // marqueur des best of dans data.json
 const GENRES = { A: "Album", E: "EP", S: "Single", X: "Recueil perso" };
+
+// ---------------------------------------------------------------- filtre étoile
+// Le filtre réduit les données elles-mêmes : rangs, totaux, albums, artistes, graphiques et fiches
+// ne comptent alors que les morceaux étoilés. Les numéros d'œuvre ne changent pas.
+function preparer(d) {
+  const parArtiste = d.artistes.map(() => []);
+  d.oeuvres.forEach((o, w) => { if (!d.garde || d.garde[w]) o[1].forEach((a) => parArtiste[a].push(w)); });
+  return { d, parArtiste };
+}
+function reduireEtoiles(d) {
+  const garde = d.oeuvres.map((o) => o[7] === 1);
+  const jours = {};
+  for (const [date, l] of Object.entries(d.jours)) jours[date] = l.filter(([w]) => garde[w]);
+  return { ...d, garde, jours,
+    oeuvres: d.oeuvres.map((o, w) => (garde[w] ? o : o.map((x, i) => (i === 3 ? 0 : x)))),
+    disques: d.disques.map((q) => q.map((x, i) => (i === 7 ? x.filter((w) => garde[w]) : x))) };
+}
+function choisirDonnees() {
+  if (etat.etoile && !ETOILES) ETOILES = preparer(reduireEtoiles(TOUT.d));
+  const s = etat.etoile ? ETOILES : TOUT;
+  D = s.d;
+  oeuvresArtiste = s.parArtiste;
+}
 
 // ---------------------------------------------------------------- périodes
 function bornes() {
@@ -157,6 +181,8 @@ function rendre() {
     const [k, v] = Object.entries(b.dataset)[0];
     b.classList.toggle("actif", etat[CLES[k]] === v);
   });
+  $("#etoile").classList.toggle("actif", etat.etoile);
+  $("#etoile").setAttribute("aria-pressed", etat.etoile);
   $("#top").value = etat.top;
   $("#axe").value = etat.grain;
   $("#types").hidden = FORMES.includes(etat.grain);
@@ -176,6 +202,7 @@ function rendre() {
   let info = `Mis à jour le ${dateFr(D.genere.slice(0, 10))} à ${D.genere.slice(11, 16)}`;
   if (b.debut && b.debut < D.debut) info += ` · suivi jour par jour depuis le ${dateFr(D.debut)}`;
   if (etat.aff === "moyenne" && etat.vue !== "morceaux") info += " · valeurs moyennes par morceau";
+  if (etat.etoile) info += " · morceaux étoilés seulement";
   $("#info").textContent = info;
 
   rendreNouveautes(b, c);
@@ -717,6 +744,7 @@ function ouvrirFiche(g) {
     else if (g.type === "d" && D.disques[g.id][6]) note += ` · édition prolongée : seuls les morceaux absents de « ${D.disques[g.id][6]} » comptent ici`;
     $("#fiche-sous-titre").textContent = "Morceaux";
   }
+  if (etat.etoile && g.type !== "m") note += " · morceaux étoilés seulement";
   $("#fiche-sous").textContent = sous;
   $("#fiche-note").textContent = note;
   $("#fiche").hidden = false;
@@ -738,15 +766,16 @@ function demarrer() {
   });
   $("#top").onchange = (e) => { etat.top = e.target.value; rendre(); };
   $("#axe").onchange = (e) => { etat.grain = e.target.value; rendre(); };
+  $("#etoile").onclick = () => { etat.etoile = !etat.etoile; choisirDonnees(); window.scrollTo(0, 0); rendre(); };
   let t;
   $("#filtre").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { etat.filtre = e.target.value.trim(); rendre(); }, 150); };
   $("#fermer").onclick = fermerFiche;
   $("#fiche").onclick = (e) => { if (e.target.id === "fiche") fermerFiche(); };
   gesteFermeture();
   fetch("data.json?t=" + Date.now()).then((r) => r.json()).then((d) => {
-    D = d;
-    oeuvresArtiste = D.artistes.map(() => []);
-    D.oeuvres.forEach((o, w) => o[1].forEach((a) => oeuvresArtiste[a].push(w)));
+    TOUT = preparer(d);
+    if (!d.oeuvres.some((o) => o[7] === 1)) { etat.etoile = false; $("#etoile").hidden = true; }  // données sans étoiles
+    choisirDonnees();
     rendre();
   }).catch((e) => { console.error(e); $("#liste").innerHTML = `<li class="vide">Impossible de charger les données.</li>`; });
 }
