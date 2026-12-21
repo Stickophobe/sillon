@@ -94,22 +94,22 @@ function compter(debut, fin) {  // écoutes par œuvre sur [debut, fin[ ; debut 
 const comparable = (b) => (b.debut === null ? D.debut <= b.avant[1] : D.debut <= b.avant[0]);
 
 // ---------------------------------------------------------------- classements
-function groupes(c) {
+function groupes(c, vue = etat.vue, tous = false) {  // tous : garder aussi ce qui n'a aucune écoute
   const res = [];
   const somme = (ws) => { let n = 0, t = 0; for (const w of ws) { n += c[w]; t += c[w] * D.oeuvres[w][2]; } return { n, t }; };
-  if (etat.vue === "morceaux") {
+  if (vue === "morceaux") {
     D.oeuvres.forEach((o, w) => {
-      if (!c[w]) return;
+      if (!c[w] && !(tous && (!D.garde || D.garde[w]))) return;
       const dq = D.disques[o[4][0]];
       res.push({ type: "m", id: w, oeuvres: [w], n: c[w], t: c[w] * o[2], titre: o[0],
         sous: `${o[1].map((a) => D.artistes[a][0]).join(", ")}${dq ? " · " + dq[0] : ""}`, image: dq ? dq[4] : "" });
     });
-  } else if (etat.vue === "albums") {
+  } else if (vue === "albums") {
     D.disques.forEach((d, k) => {
       // X : recueil fait main (« Miscellaneous », « Remixes »…), pas un vrai disque : hors classement.
       if (d[3] === "X" || (etat.genre !== "tous" && d[3] !== etat.genre) || !d[7].length) return;
       const { n, t } = somme(d[7]);
-      if (!n) return;
+      if (!n && !tous) return;
       let sous = `${d[1]}${d[2] ? " · " + d[2] : ""}`;
       if (etat.genre === "tous") sous += ` · ${GENRES[d[3]]}`;
       if (d[6]) sous += d[6] === BEST ? " · best of" : " · deluxe";
@@ -119,7 +119,7 @@ function groupes(c) {
     oeuvresArtiste.forEach((ws, a) => {
       if (!ws.length) return;
       const { n, t } = somme(ws);
-      if (!n) return;
+      if (!n && !tous) return;
       res.push({ type: "a", id: a, oeuvres: ws, n, t, titre: D.artistes[a][0],
         sous: `${ws.length} morceau${ws.length > 1 ? "x" : ""}`, image: D.artistes[a][1], rond: true });
     });
@@ -131,11 +131,19 @@ function trier(c) {
   // Le rang est celui du classement complet : un filtre masque des lignes sans renuméroter.
   let liste = groupes(c).sort((a, b) => cleTri(b) - cleTri(a) || b.n - a.n);
   liste.forEach((g, k) => { g.rang = k + 1; });
-  if (etat.filtre) {
-    const mots = norm(etat.filtre).split(/\s+/);
-    liste = liste.filter((g) => { const t = norm(g.titre + " " + g.sous); return mots.every((m) => t.includes(m)); });
-  }
-  return liste;
+  return filtrer(liste);
+}
+function filtrer(liste) {
+  if (!etat.filtre) return liste;
+  const mots = norm(etat.filtre).split(/\s+/);
+  return liste.filter((g) => { const t = norm(g.titre + " " + g.sous); return mots.every((m) => t.includes(m)); });
+}
+// Nombres sous les onglets, tous filtres compris (étoile, recherche, type de disque, période).
+// « Toujours » : toute la bibliothèque, même jamais écoutée ; sinon, ce qui a été écouté sur la période.
+function compterOnglets(c, tous) {
+  document.querySelectorAll("#vues button").forEach((b) => {
+    b.querySelector("small").textContent = nombre(filtrer(groupes(c, b.dataset.v, tous)).length);
+  });
 }
 
 // Affichage : total ou moyenne par morceau. La moyenne ne change jamais le classement.
@@ -175,7 +183,10 @@ function ligne(rang, g, max, avant) {
   return li;
 }
 
+const PAQUET = 200;
+let guetteur = null;
 function rendre() {
+  if (guetteur) guetteur.disconnect();
   localStorage.setItem(PREF, JSON.stringify(etat));
   document.querySelectorAll(BOUTONS).forEach((b) => {
     const [k, v] = Object.entries(b.dataset)[0];
@@ -192,7 +203,9 @@ function rendre() {
 
   const b = bornes();
   const c = compter(b.debut, null);
-  const liste = trier(c).slice(0, +etat.top);
+  const complete = trier(c);
+  const liste = etat.top === "tout" ? complete : complete.slice(0, +etat.top);
+  compterOnglets(c, !b.debut);
   // Temps total sans double compte : chaque œuvre une seule fois.
   const vues = new Set();
   let total = 0;
@@ -217,9 +230,17 @@ function rendre() {
     trier(compter(b.avant[0], b.avant[1])).forEach((g) => avant.set(g.type + g.id, g.rang));
   }
   const max = liste.length ? cleTri(liste[0]) : 0;
-  const frag = document.createDocumentFragment();
-  liste.forEach((g) => frag.appendChild(ligne(g.rang, g, max, avant ? (avant.get(g.type + g.id) ?? null) : undefined)));
-  ol.appendChild(frag);
+  // Par paquets, au fil du défilement : 24 000 lignes d'un coup figeraient l'iPhone.
+  let faits = 0;
+  const suite = () => {
+    const frag = document.createDocumentFragment();
+    liste.slice(faits, faits + PAQUET).forEach((g) => frag.appendChild(ligne(g.rang, g, max, avant ? (avant.get(g.type + g.id) ?? null) : undefined)));
+    faits += PAQUET;
+    ol.appendChild(frag);
+    if (faits < liste.length) guetteur.observe(ol.lastElementChild);
+  };
+  guetteur = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { guetteur.disconnect(); suite(); } }, { rootMargin: "1500px" });
+  suite();
   if (!liste.length) ol.innerHTML = `<li class="vide">${b.debut ? "Aucune écoute constatée sur cette période pour l'instant." : "Aucun résultat."}</li>`;
 }
 

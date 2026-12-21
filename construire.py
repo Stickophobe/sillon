@@ -651,6 +651,34 @@ def main():
                 continue
             choix.sort(key=lambda x: (-x[0], -x[1]))
             listes.append({"nom": f"{rangs[a]} {noms_art[a]}", "cle": noms_art[a], "pids": [c[2] for c in choix]})
+        # Playlist de tous les étoilés (une version par œuvre), triée par temps d'écoute : sert à lancer
+        # le best of de n'importe quel artiste en la filtrant. Étoile ajoutée ou retirée : mise à jour
+        # légère. Ordre complet refait une fois par semaine, ou avec --forcer-likes.
+        if config.get("tous_les_likes"):
+            tous = []
+            for w, o in enumerate(oeuvres):
+                if not favori[w]:
+                    continue
+                ds = [k for k in sorted(o["disques"], key=priorite_pour(w)) if not disques[k]["virtuel"]]
+                if ds and w in disques[ds[0]]["pids"]:
+                    pid = disques[ds[0]]["pids"][w]
+                    if par_pid[pid].get("cloudStatus") != "removed":
+                        tous.append((o["total"] * o["duree"], o["total"], pid))
+            tous.sort(key=lambda x: (-x[0], -x[1]))
+            pids_tous = [c[2] for c in tous]
+            suivi = charger("cache/likes-etat.json", {})
+            membres = hashlib.sha1(",".join(sorted(pids_tous)).encode()).hexdigest()
+            semaine = "%d-S%02d" % datetime.date.today().isocalendar()[:2]
+            complet = suivi.get("semaine") != semaine or "--forcer-likes" in sys.argv
+            if (complet or suivi.get("membres") != membres) and "--sans-playlists" not in sys.argv:
+                with open(os.path.join(ICI, "likes.txt"), "w", encoding="utf-8") as f:
+                    f.write(config["tous_les_likes"] + "\n" + ",".join(pids_tous) + "\n")
+                s = subprocess.run(["osascript", os.path.join(ICI, "playlist-likes.applescript"),
+                                    os.path.join(ICI, "likes.txt"), "complet" if complet else "leger"],
+                                   capture_output=True, text=True, timeout=3600)
+                print(s.stdout.strip() or s.stderr.strip())
+                if s.returncode == 0 and not s.stdout.startswith("reporté"):
+                    ecrire("cache/likes-etat.json", {"membres": membres, "semaine": semaine}, compact=False)
         # Étoiles : sur chaque œuvre étoilée, l'étoile va sur la version retenue par Sillon (celle du
         # disque principal, mise dans les playlists) et quitte les autres versions (deluxe, single,
         # doublon). Ex. : « Medellin » étoilé dans Planet Gold passe sur Planet (15/12/2026).
