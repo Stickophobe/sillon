@@ -484,6 +484,23 @@ def main():
                 x["deluxe"] = x["deluxe"] or "ses albums d'origine"
                 best_of.append(f"{x['artiste']} : « {x['nom']} » garde {len(x['oeuvres'])} morceau(x) sur {avant}")
 
+    # Filet : une deluxe et un best of peuvent se retirer l'un à l'autre le même morceau, qui ne serait
+    # alors plus sur aucun disque (« Earth Song »). Il revient au plus ancien disque qui le contenait.
+    places = set()
+    for x in disques:
+        if x["genre"] != "X":
+            places |= x["oeuvres"]
+    perdus = defaultdict(list)
+    for k, x in enumerate(disques):
+        if x["genre"] != "X":
+            for w in originales[k] - places:
+                perdus[w].append(k)
+    for w, ks in perdus.items():
+        k = min(ks, key=lambda j: (disques[j]["annee"] or 9999, -len(originales[j]), j))
+        disques[k]["oeuvres"].add(w)
+    rapport["morceaux_rendus"] = [f"{oeuvres[w]['titre']} : {disques[min(ks, key=lambda j: (disques[j]['annee'] or 9999, -len(originales[j]), j))]['nom']}"
+                                  for w, ks in sorted(perdus.items())]
+
     for k, disque in enumerate(disques):
         for w in disque["oeuvres"]:
             oeuvres[w]["disques"].add(k)

@@ -216,6 +216,12 @@ function rendre() {
   if (b.debut && b.debut < D.debut) info += ` · suivi jour par jour depuis le ${dateFr(D.debut)}`;
   if (etat.aff === "moyenne" && etat.vue !== "morceaux") info += " · valeurs moyennes par morceau";
   if (etat.etoile) info += " · morceaux étoilés seulement";
+  if (etat.vue === "albums" && etat.genre === "tous" && etat.top === "tout" && !etat.filtre) {
+    // Morceaux dans aucun vrai disque (« Miscellaneous », « Remixes »…) : écart avec l'onglet Morceaux.
+    let n = 0, t = 0;
+    c.forEach((x, w) => { if (x && !vues.has(w)) { n++; t += x * D.oeuvres[w][2]; } });
+    if (n) info += ` · hors albums : ${duree(t)} (${nombre(n)} morceau${n > 1 ? "x" : ""} sans vrai album : Miscellaneous, Remixes…)`;
+  }
   $("#info").textContent = info;
 
   rendreNouveautes(b, c);
