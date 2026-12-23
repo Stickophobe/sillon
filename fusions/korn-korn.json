@@ -2,51 +2,61 @@
  {
   "ancien": "4A4C71941C9EB399",
   "nouveau": "2F288395F1741FDD",
-  "reporte": true
+  "reporte": true,
+  "supprime": true
  },
  {
   "ancien": "DF93C1755FA6D4CC",
   "nouveau": "FAF0944B31052DFC",
-  "reporte": true
+  "reporte": true,
+  "supprime": true
  },
  {
   "ancien": "B1C52FEC23532952",
   "nouveau": "B5BBABB3B449A3A9",
-  "reporte": true
+  "reporte": true,
+  "supprime": true
  },
  {
   "ancien": "C4348F051016A8E1",
   "nouveau": "97A065E84356DDF7",
-  "reporte": true
+  "reporte": true,
+  "supprime": true
  },
  {
   "ancien": "A806C303295BBC38",
   "nouveau": "C838BF2226594241",
-  "reporte": true
+  "reporte": true,
+  "supprime": true
  },
  {
   "ancien": "2117ABD8F0CD948A",
   "nouveau": "D2065311B56BC3B2",
-  "reporte": true
+  "reporte": true,
+  "supprime": true
  },
  {
   "ancien": "14D743E6BF48B282",
   "nouveau": "735BC242F819E0CD",
-  "reporte": true
+  "reporte": true,
+  "supprime": true
  },
  {
   "ancien": "FC164236F5793789",
   "nouveau": "098314F4C28E27F4",
-  "reporte": true
+  "reporte": true,
+  "supprime": true
  },
  {
   "ancien": "B7BF758C622EDC16",
   "nouveau": "77E47849E9A93EAA",
-  "reporte": true
+  "reporte": true,
+  "supprime": true
  },
  {
   "ancien": "26F9E92E445B0CB5",
   "nouveau": "3FBE719DB8FB0012",
-  "reporte": true
+  "reporte": true,
+  "supprime": true
  }
 ]
