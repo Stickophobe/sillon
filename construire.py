@@ -9,7 +9,9 @@ Règles (décidées le 12/12/2026) :
   et même artiste principal, quel que soit le disque ; ses écoutes ne comptent qu'une fois
   dans les totaux, le top morceaux et le top artistes ;
 - chaque disque (album, EP, single) qui contient l'œuvre en reçoit toutes les écoutes ;
-- radio edits, remixes et lives sont des œuvres à part ;
+- radio edits, remixes et lives sont des œuvres à part ; les disques en concert dont les titres ne
+  disent pas « live » sont déclarés dans lives.json ;
+- les étoiles ne sont que lues : jamais posées ni retirées ici (décision du 23/12/2026) ;
 - une édition deluxe ne reçoit que les œuvres absentes de l'album d'origine ; si l'album
   d'origine n'est pas dans la bibliothèque, on le retrouve dans le catalogue Apple et on le
   crée « virtuel » (à ajouter à la bibliothèque) ;
@@ -314,15 +316,24 @@ def main():
         m = FROM.search(r["name"] or "")
         provenances[(cle_titre(r["name"]), plat(artistes_du_morceau(r)[0]))].add(plat(m.group(1) or m.group(2)) if m else "")
     ambigus = {k for k, v in provenances.items() if len(v - {""}) > 1 or k[0] == "id"}
+    # Disques en concert dont les titres ne disent pas « live » (« A Cross the Universe ») : leurs
+    # morceaux sont d'autres enregistrements que ceux du studio, donc des œuvres à part (lives.json).
+    lives = {(plat(a), plat(n)) for a, n in charger("lives.json", {}).get("disques", [])}
     oeuvres, i_oeuvre, oeuvre_de = [], {}, {}
     for r in sorted(rows, key=lambda x: -x["playedCount"]):
         arts = artistes_du_morceau(r)
         cle = (cle_titre(r["name"]), plat(arts[0]))
         if cle in ambigus:
             cle = (plat(FEAT_TITRE.sub("", r["name"] or "")), cle[1])
+        en_concert = (plat(artiste_album(r)), plat(r["album"])) in lives
+        titre = (titre_net(r["name"]) if cle[0] == cle_titre(r["name"]) else FEAT_TITRE.sub("", r["name"]).strip()) or r["name"]
+        if en_concert:
+            cle += (plat(r["album"]),)
+            if not re.search(r"\blive\b", titre, re.I):
+                titre += " (live)"
         if cle not in i_oeuvre:
             i_oeuvre[cle] = len(oeuvres)
-            oeuvres.append({"titre": (titre_net(r["name"]) if cle[0] == cle_titre(r["name"]) else FEAT_TITRE.sub("", r["name"]).strip()) or r["name"], "artistes": arts,
+            oeuvres.append({"titre": titre, "artistes": arts,
                             "duree": round(r["duration"] or 0), "total": 0, "date": "", "ajout": "", "disques": set()})
         w = i_oeuvre[cle]
         oeuvre_de[r["persistentID"]] = w
@@ -733,37 +744,6 @@ def main():
                 print(s.stdout.strip() or s.stderr.strip())
                 if s.returncode == 0 and not s.stdout.startswith("reporté"):
                     ecrire("cache/likes-etat.json", {"membres": membres, "semaine": semaine}, compact=False)
-        # Étoiles : sur chaque œuvre étoilée, l'étoile va sur la version retenue par Sillon (celle du
-        # disque principal, mise dans les playlists) et quitte les autres versions (deluxe, single,
-        # doublon). Ex. : « Medellin » étoilé dans Planet Gold passe sur Planet (15/12/2026).
-        if config.get("deplacer_etoiles") or "--etoiles-a-blanc" in sys.argv:
-            versions = defaultdict(list)
-            for r in rows:
-                versions[oeuvre_de[r["persistentID"]]].append(r["persistentID"])
-            mettre, retirer = [], []
-            for w, o in enumerate(oeuvres):
-                if not favori[w]:
-                    continue
-                ds = [k for k in sorted(o["disques"], key=priorite_pour(w)) if not disques[k]["virtuel"]]
-                if not ds or w not in disques[ds[0]]["pids"]:
-                    continue
-                pid = disques[ds[0]]["pids"][w]
-                if par_pid[pid].get("cloudStatus") == "removed":
-                    continue
-                if not par_pid[pid].get("favorited"):
-                    mettre.append(pid)
-                retirer += [q for q in versions[w] if q != pid and par_pid[q].get("favorited")]
-            rapport["etoiles"] = {"mises": len(mettre), "retirees": len(retirer)}
-            if "--etoiles-a-blanc" in sys.argv:
-                print(f"étoiles (à blanc) : {len(mettre)} à mettre, {len(retirer)} à retirer")
-                with open(os.path.join(ICI, "etoiles.txt"), "w", encoding="utf-8") as f:
-                    f.write(",".join(mettre) + "\n" + ",".join(retirer) + "\n")
-            elif (mettre or retirer) and "--sans-playlists" not in sys.argv:
-                with open(os.path.join(ICI, "etoiles.txt"), "w", encoding="utf-8") as f:
-                    f.write(",".join(mettre) + "\n" + ",".join(retirer) + "\n")
-                s = subprocess.run(["osascript", os.path.join(ICI, "etoiles.applescript"),
-                                    os.path.join(ICI, "etoiles.txt")], capture_output=True, text=True, timeout=1800)
-                print(s.stdout.strip() or s.stderr.strip())
         with open(os.path.join(ICI, "playlists.txt"), "w", encoding="utf-8") as f:
             f.write(config["dossier"] + "\n")
             for p in listes:

@@ -798,5 +798,21 @@
   "reporte_le": "2026-12-12",
   "ancien_pid": "26F9E92E445B0CB5",
   "ajout_origine": "2017-04-19T14:16:44"
+ },
+ "7DE93C3D62EFBC5C": {
+  "ecoutes": 19,
+  "morceau": "Faget, Korn",
+  "source": "fichier iTunes « matched » (album KoЯn) à remplacer par la version Apple Music ; clé provisoire = ancien identifiant, à remplacer par le nouveau après l'ajout",
+  "reporte_le": "2026-12-23",
+  "ancien_pid": "7DE93C3D62EFBC5C",
+  "ajout_origine": "2017-04-19T14:16:44"
+ },
+ "DF4A56C35BD257EC": {
+  "ecoutes": 20,
+  "morceau": "Shoots and Ladders, Korn",
+  "source": "fichier iTunes « matched » (album KoЯn) à remplacer par la version Apple Music ; clé provisoire = ancien identifiant, à remplacer par le nouveau après l'ajout",
+  "reporte_le": "2026-12-23",
+  "ancien_pid": "DF4A56C35BD257EC",
+  "ajout_origine": "2017-04-19T14:16:44"
  }
 }
