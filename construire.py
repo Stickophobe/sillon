@@ -714,6 +714,14 @@ def main():
             membres = hashlib.sha1(",".join(sorted(pids_tous)).encode()).hexdigest()
             semaine = "%d-S%02d" % datetime.date.today().isocalendar()[:2]
             complet = suivi.get("semaine") != semaine or "--forcer-likes" in sys.argv
+            # Playlist disparue de Musique (constaté le 23/12/2026) : reconstruite au passage suivant.
+            # Pour ne plus l'avoir, retirer « tous_les_likes » de best-of.json.
+            s = subprocess.run(["osascript", "-e", 'on run argv', "-e", 'tell application "Music" to return '
+                                '(exists user playlist (item 1 of argv)) as text', "-e", 'end run',
+                                config["tous_les_likes"]], capture_output=True, text=True)
+            if s.stdout.strip() == "false":
+                print(config["tous_les_likes"] + " : absente de Musique, à reconstruire")
+                complet = True
             if (complet or suivi.get("membres") != membres) and "--sans-playlists" not in sys.argv:
                 with open(os.path.join(ICI, "likes.txt"), "w", encoding="utf-8") as f:
                     f.write(config["tous_les_likes"] + "\n" + ",".join(pids_tous) + "\n")
