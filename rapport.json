@@ -7,20 +7,15 @@
   "Daft Punk : « Musique Vol. 1: 1993—2005 » garde 4 morceau(x) sur 16",
   "Eminem : « Curtain Call: The Hits » garde 8 morceau(x) sur 24",
   "Eminem : « STANS (The Official Soundtrack) » garde 4 morceau(x) sur 12",
-  "Gojira : « The Link Alive » garde 2 morceau(x) sur 14",
   "John Carpenter : « Anthology (Movie Themes 1974–1998) » garde 12 morceau(x) sur 13",
-  "Marilyn Manson : « The Last Tour on Earth » garde 3 morceau(x) sur 14",
   "Marilyn Manson : « Lest We Forget (The Best Of) » garde 3 morceau(x) sur 17",
   "Michael Jackson : « The Essential Michael Jackson » garde 0 morceau(x) sur 9",
   "Michael Jackson : « HIStory: Past, Present and Future, Book I » garde 13 morceau(x) sur 30",
   "Michael Jackson : « Michael Jackson's This Is It (The Music That Inspired the Movie) » garde 0 morceau(x) sur 11",
   "Mr. Oizo : « Wrong Cops: Best Of » garde 6 morceau(x) sur 21",
   "The Prodigy : « Their Law: The Singles 1990–2005 » garde 16 morceau(x) sur 31",
-  "The Prodigy : « World's on Fire » garde 0 morceau(x) sur 17",
   "Queen : « Greatest Hits » garde 1 morceau(x) sur 17",
   "Queen : « Greatest Hits II » garde 1 morceau(x) sur 17",
-  "Queens of the Stone Age : « Over the Years and Through the Woods » garde 3 morceau(x) sur 14",
-  "Rage Against the Machine : « Live at the Grand Olympic Auditorium » garde 0 morceau(x) sur 18",
   "Salut c'est cool : « The Very Best Of » garde 8 morceau(x) sur 11",
   "SebastiAn : « The EP Collection » garde 7 morceau(x) sur 11",
   "The Pointer Sisters : « The Best of the Pointer Sisters » garde 17 morceau(x) sur 18"
@@ -204,11 +199,7 @@
   "comptees": 1800,
   "en_attente": 0
  },
- "etoiles": {
-  "mises": 0,
-  "retirees": 0
- },
- "genere": "2026-12-23T23:02",
+ "genere": "2026-12-26T22:19",
  "groupes_non_decoupes": [
   "André Previn & London Symphony Orchestra (110 morceaux)",
   "Alpha Brain Waves & Binaural Beats (61 morceaux)",
@@ -465,8 +456,8 @@
   "Paddy Moloney & Sean Potts (2 morceaux)",
   "Philharmonique de Vienne & John Eliot Gardiner (2 morceaux)",
   "Pierre-Laurent Aimard, Pierre Boulez & The Cleveland Orchestra (2 morceaux)",
-  "Pilsen Radio Symphony Orchestra, Elisabeth Ganter & Neithard Bethke (2 morceaux)",
   "Plácido Domingo, Philharmonique de Vienne, Herbert von Karajan & Choeur de l'opera de Vienne (2 morceaux)",
+  "Plzeň Radio Symphony Orchestra, Elisabeth Ganter & Neithard Bethke (2 morceaux)",
   "Pointblank & Go Pnik (2 morceaux)",
   "Pretence & Dread MC (2 morceaux)",
   "The Prototypes  feat. Laura Vane (2 morceaux)",
@@ -535,7 +526,10 @@
   "X-FIR3 & Unleashed (1 morceaux)",
   "TDJ & SPF INFINI (1 morceaux)"
  ],
- "heritage_sans_morceau": [],
+ "heritage_sans_morceau": [
+  "Faget, Korn (19 écoutes)",
+  "Shoots and Ladders, Korn (20 écoutes)"
+ ],
  "morceaux_egares": [
   "Overthrill : 14 morceau(x) de « Bolt - Single » renvoyés dans Miscellaneous",
   "Arrow : 11 morceau(x) de « D.O.E.S - EP » renvoyés dans Miscellaneous",
@@ -603,7 +597,7 @@
   " : Album inconnu (4 morceaux)"
  ],
  "top_artistes_temps": [
-  "Justice (432 h)",
+  "Justice (444 h)",
   "Eminem (330 h)",
   "Ludovico Einaudi (300 h)",
   "Sofiane Pamart (276 h)",
@@ -613,11 +607,11 @@
   "Yann Tiersen (186 h)",
   "System Of A Down (181 h)",
   "Daft Punk (173 h)",
-  "The Prodigy (165 h)",
-  "Gojira (164 h)",
+  "Gojira (165 h)",
+  "The Prodigy (164 h)",
   "Boys Noize (147 h)",
   "Stupeflip (144 h)",
-  "Korn (138 h)",
+  "Korn (134 h)",
   "Fakear (125 h)",
   "Synapson (123 h)",
   "Guts (122 h)",
