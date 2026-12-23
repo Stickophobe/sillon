@@ -16,6 +16,7 @@ Règles (décidées le 12/12/2026) :
 - un morceau à plusieurs artistes (« A & B », « A, B », « feat. C ») compte entièrement pour
   chacun, sauf si aucun des noms n'existe seul dans la bibliothèque (groupe : « Simon & Garfunkel »).
 
+Fichier tenu à la main ou par fusionner.py : heritage.json (écoutes d'anciens fichiers remplacés).
 Fichiers tenus à jour : etat.json, jours.json (écoutes nouvelles par jour), data.json,
 rapport.json (cas particuliers), cache/ (catalogue Apple, photos d'artistes), pochettes/.
 """
@@ -186,6 +187,31 @@ def main():
     rows = [r for r in rows if r["mediaKind"] == "song"]
     par_pid = {r["persistentID"]: r for r in rows}
     rapport = {"genere": datetime.datetime.now().isoformat(timespec="minutes")}
+
+    # 0. Écoutes héritées (heritage.json) : Musique n'accepte pas durablement un compteur écrit à la
+    # main sur un morceau Apple Music, les écoutes d'un ancien fichier remplacé vivent donc ici.
+    # Elles comptent dans les totaux « depuis toujours », jamais dans un jour. Si l'entrée nomme son
+    # ancien fichier (« ancien_pid »), elle ne compte qu'une fois celui-ci sorti de la bibliothèque.
+    for r in rows:
+        r["compteur"] = r["playedCount"]  # valeur lue dans Musique, seule base du suivi quotidien
+    successeur, heritage, orphelins = {}, {"comptees": 0, "en_attente": 0}, []
+    for pid, h in charger("heritage.json", {}).items():
+        ancien = h.get("ancien_pid")
+        if ancien in par_pid:
+            heritage["en_attente"] += h["ecoutes"]
+            continue
+        if ancien:
+            successeur[ancien] = pid
+        if pid not in par_pid:
+            orphelins.append(f"{h['morceau']} ({h['ecoutes']} écoutes)")
+            continue
+        r = par_pid[pid]
+        r["playedCount"] += h["ecoutes"]
+        heritage["comptees"] += h["ecoutes"]
+        if h.get("ajout_origine") and h["ajout_origine"] < (r.get("dateAdded") or "9"):
+            r["dateAdded"] = h["ajout_origine"]
+    rapport["ecoutes_heritees"] = heritage
+    rapport["heritage_sans_morceau"] = orphelins
 
     # 1. Artistes : noms existant seuls dans la bibliothèque.
     seuls = {plat(r["artist"]) for r in rows} | {plat(r["albumArtist"]) for r in rows if r["albumArtist"]}
@@ -536,7 +562,7 @@ def main():
     # 7. Écoutes nouvelles depuis le dernier passage, imputées à aujourd'hui (par morceau brut).
     etat = charger("etat.json", None)
     jours = charger("jours.json", {})
-    actuel = {r["persistentID"]: r["playedCount"] for r in rows if r["playedCount"]}
+    actuel = {r["persistentID"]: r["compteur"] for r in rows if r["compteur"]}
     aujourdhui = datetime.date.today().isoformat()
     debut = (etat or {}).get("_debut", aujourdhui)
     if etat is not None:
@@ -602,6 +628,7 @@ def main():
     for date, ecoutes in jours.items():
         agg = defaultdict(int)
         for pid, c in ecoutes.items():
+            pid = successeur.get(pid, pid)  # ancien fichier remplacé : ses écoutes datées suivent
             if pid in oeuvre_de:
                 agg[oeuvre_de[pid]] += c
         jours_sortie[date] = sorted(agg.items())
