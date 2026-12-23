@@ -194,9 +194,11 @@ def main():
     # ancien fichier (« ancien_pid »), elle ne compte qu'une fois celui-ci sorti de la bibliothèque.
     for r in rows:
         r["compteur"] = r["playedCount"]  # valeur lue dans Musique, seule base du suivi quotidien
-    successeur, heritage, orphelins = {}, {"comptees": 0, "en_attente": 0}, []
+    successeur, heritage, orphelins, connus = {}, {"comptees": 0, "en_attente": 0}, [], {}
     for pid, h in charger("heritage.json", {}).items():
         ancien = h.get("ancien_pid")
+        if ancien:
+            connus[ancien] = h["ecoutes"]  # s'il revenait d'iCloud, pas de faux pic d'écoutes
         if ancien in par_pid:
             heritage["en_attente"] += h["ecoutes"]
             continue
@@ -568,7 +570,7 @@ def main():
     if etat is not None:
         jour = jours.setdefault(aujourdhui, {})
         for pid, c in actuel.items():
-            e = c - etat.get(pid, 0)
+            e = c - etat.get(pid, connus.get(pid, 0))
             if e > 0:
                 jour[pid] = jour.get(pid, 0) + e
         if not jour:

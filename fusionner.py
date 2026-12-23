@@ -1,15 +1,16 @@
 #!/usr/bin/python3
-"""Fusionne des morceaux de l'ancienne bibliothèque iTunes dans leur version Apple Music.
+"""Remplace des morceaux de l'ancienne bibliothèque iTunes par leur version Apple Music.
 
-Usage : fusionner.py paires.json reporter|supprimer [--appliquer]
+Usage : fusionner.py paires.json reporter|supprimer [--appliquer] [--seulement N]
 paires.json = [{"ancien": pid, "nouveau": pid}, ...]
 
-Pour chaque paire : écoutes additionnées sur le nouveau, favori conservé, nouveau ajouté
-dans les playlists manuelles de l'ancien, compteur reporté dans etat.json (sinon Sillon
-verrait un faux pic d'écoutes), puis suppression de l'ancien de la bibliothèque.
+Musique n'accepte pas durablement un compteur écrit sur un morceau Apple Music : les écoutes
+de l'ancien vont dans heritage.json, que construire.py compte dès que l'ancien a disparu.
+reporter  : écoutes au registre, favori et playlists manuelles copiés sur le nouveau.
+supprimer : relit chaque paire et refuse au moindre écart ; retire l'ancien de la bibliothèque.
 Sans --appliquer : affiche seulement ce qui serait fait.
 """
-import json, os, subprocess, sys
+import datetime, fcntl, json, os, subprocess, sys
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 
@@ -45,76 +46,93 @@ return r as text''' % pid
     return [x for x in osa(s).split("\n") if x]
 
 
-def ecrire_etat(chemin, etat):
-    debut = etat.pop("_debut")
-    etat = dict(sorted(etat.items()))
-    etat["_debut"] = debut
-    with open(chemin, "w", encoding="utf-8") as f:
-        json.dump(etat, f, indent=0, ensure_ascii=False)
+def en_as(nom):
+    return nom.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def ecrire(chemin, obj):
+    with open(chemin + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(obj, f, indent=1, ensure_ascii=False)
+    os.replace(chemin + ".tmp", chemin)
+
+
+def ecarts(a, b, va, vb, h):
+    """Raisons de ne pas supprimer l'ancien (liste vide : tout est en place)."""
+    r = []
+    if vb["statut"] != "subscription":
+        r.append("le nouveau n'est pas en version Apple Music")
+    if va["statut"] == "subscription":
+        r.append("l'ancien est déjà une version Apple Music")
+    if h.get("ancien_pid") != a:
+        r.append("report absent du registre")
+    elif h["ecoutes"] != va["ecoutes"]:
+        r.append("registre %d écoutes, Musique %d" % (h["ecoutes"], va["ecoutes"]))
+    if va["favori"] and not vb["favori"]:
+        r.append("favori non reporté")
+    manque = set(playlists_manuelles(a)) - set(playlists_manuelles(b))
+    if manque:
+        r.append("absent des playlists %s" % sorted(manque))
+    return r
 
 
 def main():
-    """Deux phases, chacune affichée seulement sans --appliquer :
-    reporter  : écoutes, favori, playlists et compteur Sillon copiés sur le nouveau ;
-                l'ancien est gardé (son compteur Sillon aussi, pour éviter tout faux pic).
-    supprimer : seulement pour les paires déjà reportées ; retire l'ancien et son compteur.
-    """
-    chemin_paires = sys.argv[1]
-    phase = sys.argv[2]
+    chemin_paires, phase = sys.argv[1], sys.argv[2]
     appliquer = "--appliquer" in sys.argv
+    reste = int(sys.argv[sys.argv.index("--seulement") + 1]) if "--seulement" in sys.argv else 10 ** 6
+    if appliquer:
+        # même verrou que construire.py : pas d'écriture croisée dans Musique
+        verrou = open(os.path.join(ICI, "cache", "musique.lock"), "w")
+        try:
+            fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            sys.exit("construire.py écrit dans Musique : réessayer plus tard")
+    chemin_h = os.path.join(ICI, "heritage.json")
     paires = json.load(open(chemin_paires, encoding="utf-8"))
-    if appliquer and subprocess.run(["pgrep", "-f", "construire.py"], capture_output=True).returncode == 0:
-        sys.exit("construire.py tourne : réessayer plus tard")
-    chemin_etat = os.path.join(ICI, "etat.json")
-    etat = json.load(open(chemin_etat, encoding="utf-8"))
+    registre = json.load(open(chemin_h, encoding="utf-8"))
     q = 'first track of library playlist 1 whose persistent ID is "%s"'
     for p in paires:
         a, b = p["ancien"], p["nouveau"]
+        if p.get("supprime") or reste <= 0:
+            continue
+        va, vb = piste(a), piste(b)
+        print("%s\n  -> %s" % (va["brut"], vb["brut"]))
         if phase == "reporter":
-            if p.get("reporte"):
-                continue
-            va, vb = piste(a), piste(b)
             if vb["statut"] != "subscription":
-                print("IGNORÉ (nouveau pas en version Apple Music) :", vb["brut"])
+                print("  IGNORÉ : le nouveau n'est pas en version Apple Music")
                 continue
-            pls = playlists_manuelles(a)
-            deja = set(playlists_manuelles(b))
-            total, fav = va["ecoutes"] + vb["ecoutes"], va["favori"] or vb["favori"]
-            print("%s\n  -> %s\n  écoutes %d + %d = %d, favori %s, playlists %s"
-                  % (va["brut"], vb["brut"], va["ecoutes"], vb["ecoutes"], total, fav, pls))
+            if b in registre and registre[b].get("ancien_pid") != a:
+                print("  IGNORÉ : le nouveau porte déjà un autre héritage")
+                continue
+            pls = sorted(set(playlists_manuelles(a)) - set(playlists_manuelles(b)))
+            print("  registre %d écoutes, favori %s, playlists à compléter %s" % (va["ecoutes"], va["favori"], pls))
             if not appliquer:
                 continue
-            osa('tell application "Music" to set played count of (%s) to %d' % (q % b, total))
-            if fav:
-                osa('tell application "Music" to set favorited of (%s) to true' % (q % b))
+            t = 'tell application "Music" to '
+            ajout = osa(t + 'get (date added of (%s)) as «class isot» as string' % (q % a))
+            registre[b] = {"ecoutes": va["ecoutes"], "morceau": osa(t + 'get name of (%s)' % (q % b)) + ", "
+                           + osa(t + 'get artist of (%s)' % (q % b)),
+                           "source": "fusion de mon fichier iTunes vers la version Apple Music",
+                           "reporte_le": datetime.date.today().isoformat(), "ancien_pid": a, "ajout_origine": ajout}
+            ecrire(chemin_h, registre)
+            if va["favori"] and not vb["favori"]:
+                osa(t + 'set favorited of (%s) to true' % (q % b))
             for nom in pls:
-                if nom in deja:
-                    continue
-                nom_as = nom.replace('"', '\\"')
-                osa('tell application "Music" to duplicate (%s) to user playlist "%s"' % (q % b, nom_as))
-            etat[b] = total  # aligné sur Musique (une MAJ Sillon a pu passer entre-temps)
-            ecrire_etat(chemin_etat, etat)
-            etat = json.load(open(chemin_etat, encoding="utf-8"))
+                osa(t + 'duplicate (%s) to user playlist "%s"' % (q % b, en_as(nom)))
             p["reporte"] = True
-            json.dump(paires, open(chemin_paires, "w", encoding="utf-8"), indent=1)
-            print("  reporté :", piste(b)["brut"])
+            ecrire(chemin_paires, paires)
+            print("  reporté")
         elif phase == "supprimer":
-            if not p.get("reporte") or p.get("supprime"):
+            r = ecarts(a, b, va, vb, registre.get(b, {}))
+            if r:
+                print("  REFUSÉ :", " ; ".join(r))
                 continue
-            va, vb = piste(a), piste(b)
-            if vb["statut"] != "subscription" or vb["ecoutes"] < va["ecoutes"] or (va["favori"] and not vb["favori"]):
-                print("REFUSÉ (report perdu, sans doute écrasé par iCloud) :", va["brut"], "->", vb["brut"])
-                continue
-            print("supprimer :", va["brut"], "  (nouveau :", vb["brut"] + ")")
+            print("  prêt à supprimer (%d écoutes au registre)" % registre[b]["ecoutes"])
+            reste -= 1
             if not appliquer:
                 continue
-            etat.pop(a, None)
-            etat[b] = vb["ecoutes"]
-            ecrire_etat(chemin_etat, etat)
-            etat = json.load(open(chemin_etat, encoding="utf-8"))
             osa('tell application "Music" to delete (%s)' % (q % a))
             p["supprime"] = True
-            json.dump(paires, open(chemin_paires, "w", encoding="utf-8"), indent=1)
+            ecrire(chemin_paires, paires)
             print("  supprimé")
 
 
