@@ -2,7 +2,8 @@
 // Sillon : statistiques d'écoute. Données produites sur le Mac par construire.py (data.json).
 // artistes : [nom, photo]
 // disques  : [nom, artiste, année, genre (A, E, S, X), pochette, virtuel, prolonge (album d'origine), œuvres[], artistes[]]
-// oeuvres  : [titre, artistes[], durée (s), écoutes totales, disques[] (principal d'abord), dernière écoute, mois d'ajout, étoilé (0 ou 1)]
+// oeuvres  : [titre, artistes[], durée (s), écoutes totales, disques[] (principal d'abord), dernière écoute, mois d'ajout, étoilé (0 ou 1),
+//            autres enregistrements du même titre (œuvres)]
 
 const PREF = "sillon-reglages";
 const etat = Object.assign({ vue: "morceaux", periode: "tout", mesure: "duree", aff: "total", unite: "h", top: "100",
@@ -94,6 +95,9 @@ function compter(debut, fin) {  // écoutes par œuvre sur [debut, fin[ ; debut 
 const comparable = (b) => (b.debut === null ? D.debut <= b.avant[1] : D.debut <= b.avant[0]);
 
 // ---------------------------------------------------------------- classements
+// Durée exacte, affichée seulement quand le même titre existe en plusieurs enregistrements.
+const minutes = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const dureeVersion = (o) => (o[8] && o[8].length ? " · " + minutes(o[2]) : "");
 function groupes(c, vue = etat.vue, tous = false) {  // tous : garder aussi ce qui n'a aucune écoute
   const res = [];
   const somme = (ws) => { let n = 0, t = 0; for (const w of ws) { n += c[w]; t += c[w] * D.oeuvres[w][2]; } return { n, t }; };
@@ -102,7 +106,7 @@ function groupes(c, vue = etat.vue, tous = false) {  // tous : garder aussi ce q
       if (!c[w] && !(tous && (!D.garde || D.garde[w]))) return;
       const dq = D.disques[o[4][0]];
       res.push({ type: "m", id: w, oeuvres: [w], n: c[w], t: c[w] * o[2], titre: o[0],
-        sous: `${o[1].map((a) => D.artistes[a][0]).join(", ")}${dq ? " · " + dq[0] : ""}`, image: dq ? dq[4] : "" });
+        sous: `${o[1].map((a) => D.artistes[a][0]).join(", ")}${dureeVersion(o)}${dq ? " · " + dq[0] : ""}`, image: dq ? dq[4] : "" });
     });
   } else if (vue === "albums") {
     D.disques.forEach((d, k) => {
@@ -730,17 +734,25 @@ function ouvrirFiche(g) {
   $("#fiche-titre").textContent = g.titre;
   const ol = $("#fiche-liste");
   ol.innerHTML = "";
+  const versions = $("#fiche-versions");
+  versions.innerHTML = "";
   let sous = g.sous, note = "";
   if (g.type === "m") {
     const o = D.oeuvres[g.id];
     sous = o[1].map((a) => D.artistes[a][0]).join(", ");
-    note = `${duree(o[2])} · ${nombre(o[3])} écoutes depuis toujours${o[5] ? " · dernière le " + dateFr(o[5]) : ""}`;
+    note = `${minutes(o[2])} · ${nombre(o[3])} écoutes depuis toujours${o[5] ? " · dernière le " + dateFr(o[5]) : ""}`;
     $("#fiche-sous-titre").textContent = "Présent sur";
     o[4].forEach((k) => {
       const d = D.disques[k];
       ol.appendChild(ligne("", { type: "d", id: k, oeuvres: d[7], n: c[g.id], t: c[g.id] * o[2], titre: d[0],
         sous: `${GENRES[d[3]]}${d[6] ? " deluxe" : ""}${d[2] ? " · " + d[2] : ""}`, image: d[4] }, 0));
     });
+    for (const w of o[8] || []) {  // même titre, autre enregistrement : compté à part
+      if (D.garde && !D.garde[w]) continue;
+      const v = D.oeuvres[w], dq = D.disques[v[4][0]];
+      versions.appendChild(ligne("", { type: "m", id: w, oeuvres: [w], n: c[w], t: c[w] * v[2], titre: v[0],
+        sous: `${minutes(v[2])}${dq ? " · " + dq[0] : ""}`, image: dq ? dq[4] : "" }, 0));
+    }
   } else if (g.type === "a" && ficheVue === "albums") {
     // Disques où l'artiste est artiste de l'album, seul ou en collaboration (« Justice & Tame
     // Impala »), classés comme l'onglet Albums.
@@ -762,7 +774,7 @@ function ouvrirFiche(g) {
     const items = g.oeuvres.map((w) => {
       const o = D.oeuvres[w], dq = D.disques[o[4][0]];
       return { type: "m", id: w, oeuvres: [w], n: c[w], t: c[w] * o[2], titre: o[0],
-        sous: g.type === "d" ? o[1].map((a) => D.artistes[a][0]).join(", ") : dq ? dq[0] : "", image: dq ? dq[4] : "" };
+        sous: [g.type === "d" ? o[1].map((a) => D.artistes[a][0]).join(", ") : "", dureeVersion(o).slice(3), g.type !== "d" && dq ? dq[0] : ""].filter(Boolean).join(" · "), image: dq ? dq[4] : "" };
     }).sort((a, b) => cleTri(b) - cleTri(a) || b.n - a.n);
     const max = items.length ? cleTri(items[0]) : 0;
     items.forEach((x, k) => ol.appendChild(ligne(k + 1, x, max)));
@@ -772,6 +784,7 @@ function ouvrirFiche(g) {
     $("#fiche-sous-titre").textContent = "Morceaux";
   }
   if (etat.etoile && g.type !== "m") note += " · morceaux étoilés seulement";
+  $("#fiche-versions-titre").hidden = !versions.children.length;
   $("#fiche-sous").textContent = sous;
   $("#fiche-note").textContent = note;
   $("#fiche").hidden = false;

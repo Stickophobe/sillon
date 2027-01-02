@@ -9,8 +9,10 @@ Règles (décidées le 12/12/2026) :
   et même artiste principal, quel que soit le disque ; ses écoutes ne comptent qu'une fois
   dans les totaux, le top morceaux et le top artistes ;
 - chaque disque (album, EP, single) qui contient l'œuvre en reçoit toutes les écoutes ;
-- radio edits, remixes et lives sont des œuvres à part ; les disques en concert dont les titres ne
-  disent pas « live » sont déclarés dans lives.json ;
+- radio edits, remixes et lives sont des œuvres à part ; les disques en concert, mixés ou réenregistrés
+  dont les titres ne le disent pas sont déclarés dans lives.json ;
+- même titre et même artiste ne suffisent pas : si les durées s'écartent trop (voir « tolerance »),
+  ce sont deux enregistrements, donc deux œuvres (décision du 02/01/2027, « Bonfire » de Knife Party) ;
 - les étoiles ne sont que lues : jamais posées ni retirées ici (décision du 23/12/2026) ;
 - une édition deluxe ne reçoit que les œuvres absentes de l'album d'origine ; si l'album
   d'origine n'est pas dans la bibliothèque, on le retrouve dans le catalogue Apple et on le
@@ -51,9 +53,28 @@ RECUEILS = {"miscellaneous", "remixes", "remix", "album inconnu", "unknown album
 FEAT_TITRE = re.compile(r"[\(\[](?:feat\.?|ft\.?|featuring|with|avec)\s+([^\)\]]+)[\)\]]", re.I)
 
 
+LIGATURES = str.maketrans({"œ": "oe", "æ": "ae", "ł": "l", "đ": "d", "ß": "ss"})
+
+
 def plat(s):
-    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^\w]+", " ", s).strip()
+    """Texte réduit à ses lettres et chiffres, sans accents. Les autres alphabets sont gardés, et un
+    nom fait seulement de symboles (« ♠ », « ∞ ») reste tel quel : sinon tous auraient la même clé vide."""
+    brut = unicodedata.normalize("NFKD", s or "").lower().translate(LIGATURES)
+    net = "".join(c for c in brut if not unicodedata.combining(c))
+    return re.sub(r"[^\w]+", " ", net).strip() or re.sub(r"\s+", " ", s or "").strip()
+
+
+# Titres passe-partout : d'un disque à l'autre, ce sont des morceaux différents.
+PASSE_PARTOUT = re.compile(r"^(?:intro|introduction|outro|interlude|untitled|prelude|prologue|epilogue|skit|id)(?: \d+)?$|\bskit$")
+
+
+def tolerance(cle, duree):
+    """Écart de durée (s) admis entre deux éditions d'un même enregistrement : silence de fin, fondu,
+    pressage. 8 % de la durée, entre 3 et 12 s ; 2 s pour les titres passe-partout, 4 s pour les lives
+    (deux concerts donnent souvent des durées proches)."""
+    if PASSE_PARTOUT.search(cle):
+        return 2
+    return 4 if re.search(r"\blive\b", cle) else min(12, max(3, 0.08 * duree))
 
 
 # Mentions qui ne changent pas l'enregistrement : provenance (« [From GTAVI: Original Score] »,
@@ -316,24 +337,70 @@ def main():
         m = FROM.search(r["name"] or "")
         provenances[(cle_titre(r["name"]), plat(artistes_du_morceau(r)[0]))].add(plat(m.group(1) or m.group(2)) if m else "")
     ambigus = {k for k, v in provenances.items() if len(v - {""}) > 1 or k[0] == "id"}
-    # Disques en concert dont les titres ne disent pas « live » (« A Cross the Universe ») : leurs
-    # morceaux sont d'autres enregistrements que ceux du studio, donc des œuvres à part (lives.json).
-    lives = {(plat(a), plat(n)) for a, n in charger("lives.json", {}).get("disques", [])}
+    # Disques dont les morceaux sont d'autres enregistrements que ceux du studio sans que leurs titres
+    # le disent : concerts (« A Cross the Universe »), mix enchaînés, réenregistrements. Œuvres à part
+    # (lives.json : artiste, album, et mention à afficher si ce n'est pas « live »).
+    lives = {(plat(x[0]), plat(x[1])): (x[2] if len(x) > 2 else "live") for x in charger("lives.json", {}).get("disques", [])}
+
+    def cle_disque(r):
+        return (plat(artiste_album(r)), plat(r["album"]))
+
+    # Un seul morceau d'un disque par ailleurs normal (« Somebody to Love » en concert sur
+    # « Greatest Hits III ») : lives.json, « morceaux » (artiste, album, titre, mention).
+    lives_morceaux = {(plat(x[0]), plat(x[1]), cle_titre(x[2])): (x[3] if len(x) > 3 else "live")
+                      for x in charger("lives.json", {}).get("morceaux", [])}
+
+    def mention_de(r):
+        return lives.get(cle_disque(r)) or lives_morceaux.get(cle_disque(r) + (cle_titre(r["name"]),))
+
+    artistes_de = {r["persistentID"]: artistes_du_morceau(r) for r in rows}
+
+    def cle_base(r):
+        cle = (cle_titre(r["name"]), plat(artistes_de[r["persistentID"]][0]))
+        return (plat(FEAT_TITRE.sub("", r["name"] or "")), cle[1]) if cle in ambigus else cle
+
+    # Même titre et même artiste : séparés en enregistrements distincts d'après la durée. Sur un même
+    # disque, deux pistes de numéros différents et de durées différentes sont toujours deux morceaux
+    # (premier et troisième mouvements « Allegro » d'un concerto).
+    meme_titre = defaultdict(list)
+    for r in rows:
+        cle = cle_base(r)
+        meme_titre[cle + ((cle_disque(r)[1],) if mention_de(r) else ())].append(r)
+    cle_de = {}
+    for cle, rs in meme_titre.items():
+        paquets = []
+        for r in sorted(rs, key=lambda x: (x["duration"] or 0, x["persistentID"])):
+            t = r["duration"] or 0
+            place = (r["discNumber"] or 1, r["trackNumber"])
+
+            def accepte(paquet):
+                if t - (paquet[-1]["duration"] or 0) > tolerance(cle[0], t):
+                    return False
+                return not any(r["trackNumber"] and x["trackNumber"] and cle_disque(x) == cle_disque(r)
+                               and (x["discNumber"] or 1, x["trackNumber"]) != place
+                               and abs(t - (x["duration"] or 0)) > 0.5 for x in paquet)
+            paquet = next((p for p in reversed(paquets) if accepte(p)), None)
+            if paquet is None:
+                paquet = []
+                paquets.append(paquet)
+            paquet.append(r)
+        for n, paquet in enumerate(paquets):
+            for r in paquet:
+                cle_de[r["persistentID"]] = cle + (n,)
+
     oeuvres, i_oeuvre, oeuvre_de = [], {}, {}
+    versions = defaultdict(set)  # même titre et même artiste, enregistrements différents
     for r in sorted(rows, key=lambda x: -x["playedCount"]):
-        arts = artistes_du_morceau(r)
-        cle = (cle_titre(r["name"]), plat(arts[0]))
-        if cle in ambigus:
-            cle = (plat(FEAT_TITRE.sub("", r["name"] or "")), cle[1])
-        en_concert = (plat(artiste_album(r)), plat(r["album"])) in lives
-        titre = (titre_net(r["name"]) if cle[0] == cle_titre(r["name"]) else FEAT_TITRE.sub("", r["name"]).strip()) or r["name"]
-        if en_concert:
-            cle += (plat(r["album"]),)
-            if not re.search(r"\blive\b", titre, re.I):
-                titre += " (live)"
+        arts = artistes_de[r["persistentID"]]
+        cle, base = cle_de[r["persistentID"]], cle_base(r)
+        titre = (titre_net(r["name"]) if base[0] == cle_titre(r["name"]) else FEAT_TITRE.sub("", r["name"]).strip()) or r["name"]
+        mention = mention_de(r)
+        if mention and not re.search(r"\b" + re.escape(mention) + r"\b", titre, re.I):
+            titre += f" ({mention})"
         if cle not in i_oeuvre:
             i_oeuvre[cle] = len(oeuvres)
-            oeuvres.append({"titre": titre, "artistes": arts,
+            versions[base].add(len(oeuvres))
+            oeuvres.append({"titre": titre, "artistes": arts, "base": base,
                             "duree": round(r["duration"] or 0), "total": 0, "date": "", "ajout": "", "disques": set()})
         w = i_oeuvre[cle]
         oeuvre_de[r["persistentID"]] = w
@@ -631,11 +698,19 @@ def main():
     for r in rows:
         if r.get("favorited"):
             favori[oeuvre_de[r["persistentID"]]] = True
+    # Étoiles posées avec son accord les 23 et 24/12/2026 sur toutes les versions, puis effacées par
+    # Musique (constat du 02/01/2027) : une version séparée depuis garde l'étoile tant qu'une autre
+    # version du même titre la porte. Rien n'est écrit dans Musique.
+    etoilees = {w for w, oui in favori.items() if oui}
+    for pid in charger("etoiles-validees.json", []):
+        w = oeuvre_de.get(pid)
+        if w is not None and versions[oeuvres[w]["base"]] & etoilees:
+            favori[w] = True
     sortie_oeuvres = []
     for w, o in enumerate(oeuvres):
         ds = sorted(o["disques"], key=priorite_pour(w))
         sortie_oeuvres.append([o["titre"], o["ia"], o["duree"], o["total"], ds, o["date"][:10], o["ajout"][:7],
-                               1 if favori[w] else 0])
+                               1 if favori[w] else 0, sorted(versions[o["base"]] - {w}, key=lambda v: -oeuvres[v]["total"])])
 
     jours_sortie = {}
     for date, ecoutes in jours.items():
@@ -649,6 +724,10 @@ def main():
     data = {"genere": datetime.datetime.now().isoformat(timespec="minutes"), "debut": debut,
             "artistes": artistes, "disques": sortie_disques, "oeuvres": sortie_oeuvres, "jours": jours_sortie}
     ecrire("data.json", data)
+    rapport["versions_separees"] = sorted(
+        f"{noms_art[oeuvres[min(ws)]['ia'][0]]} : " + " | ".join(
+            f"{oeuvres[w]['titre']} {oeuvres[w]['duree'] // 60}:{oeuvres[w]['duree'] % 60:02d} ({disques[sortie_oeuvres[w][4][0]]['nom'] if sortie_oeuvres[w][4] else '?'})"
+            for w in sorted(ws, key=lambda w: oeuvres[w]["duree"])) for ws in versions.values() if len(ws) > 1)
 
     rapport["origines_virtuelles"] = origines_virtuelles
     rapport["deluxe_par_contenu"] = deluxe_par_contenu
